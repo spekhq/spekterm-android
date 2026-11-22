@@ -150,7 +150,9 @@ The app SHALL tell the user, and not show the reply as pending:
   finished on the desktop;
 - when the desktop refused the reply before typing anything — the agent could no longer take it, the session has
   no running process, or the desktop does not support replies — the text SHALL be returned to the reply field,
-  with the reason, and its attachments SHALL be returned to the reply as `reply-attachments` describes;
+  with the reason, and its attachments SHALL be returned to the reply as `reply-attachments` describes; a quick
+  reply (`quick-replies`) SHALL instead leave the reply field and its attachments as they were, and the screen
+  SHALL say, with the reason, that the quick reply was not sent;
 - when the connection ended before the desktop answered, or the desktop answered with any other error — it is
   then unknown whether the reply was typed, which the screen SHALL say, while still clearing the mark if the
   reply appears in the conversation.
@@ -234,6 +236,13 @@ The app SHALL tell the user, and not show the reply as pending:
 - **WHEN** the user sends "/effort high" while the agent works, and the desktop then reports effort "high"
 - **THEN** the reply's mark goes, although the conversation never shows "/effort high"
 
+#### Scenario: The desktop refuses a quick reply
+
+- **WHEN** the user had typed "half a reply" in the field, taps a quick reply, and the desktop refuses it because
+  the agent raised a permission prompt
+- **THEN** nothing is shown as sent, the field still holds "half a reply", and the screen says the quick reply was
+  not sent and why
+
 ### Requirement: Say when an inbox item's first prompt waits unsent
 
 While the session on screen is a running agent session that carries a `prefill`, or for which the app holds an accepted inbox item,
@@ -253,7 +262,9 @@ the conversation screen SHALL show a note above the reply field saying:
 The note SHALL go when none of these holds. Opening the Inbox from it SHALL return to the Inbox when it is already behind the
 conversation, rather than stacking another, and SHALL show the item's card. A reply the desktop refuses with `PREFILL_PENDING` SHALL
 come back to the reply field with a reason saying the desktop holds an unsent first prompt from the inbox in this session, to be sent
-or cleared at the desktop — also when no note is shown.
+or cleared at the desktop — also when no note is shown. A quick reply (`quick-replies`) refused so SHALL NOT come back to the
+reply field: the screen SHALL say the quick reply was not sent, with that reason, also while the note shows, and the
+field SHALL keep what it held.
 
 #### Scenario: Opening a session just accepted from the phone
 
@@ -282,6 +293,12 @@ or cleared at the desktop — also when no note is shown.
 
 - **WHEN** no note is shown and the desktop refuses a reply with `PREFILL_PENDING`
 - **THEN** the reply returns to the reply field, and the screen says the desktop holds an unsent first prompt from the inbox
+
+#### Scenario: A quick reply refused for an inbox prompt
+
+- **WHEN** the desktop refuses a quick reply with `PREFILL_PENDING` and no note is shown
+- **THEN** the reply field is unchanged, and the screen says the quick reply was not sent because a first prompt waits
+  in the session
 
 ### Requirement: Reply from the screens opened from a conversation
 

@@ -28,4 +28,4 @@
 ## 5. Docs
 
 - [x] 5.1 README: quick replies, that the list is kept on the phone (the desktop keeps its own), its defaults
-- [ ] 5.2 Once this change's release is published: in the spekterm repository, a paragraph on the phone's quick replies in the website's remote access page (`site/src/content/docs/docs/using/remote-access.md` and its `zh-tw/` twin), `(cd site && npm ci && npm run build)` green
+- [x] 5.2 Once this change's release is published: in the spekterm repository, a paragraph on the phone's quick replies in the website's remote access page (`site/src/content/docs/docs/using/remote-access.md` and its `zh-tw/` twin), `(cd site && npm ci && npm run build)` green

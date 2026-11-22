@@ -90,7 +90,8 @@ make clear in the "too many" reason that removed uploads still count on the desk
 ### Requirement: Send attachments with a reply
 
 A reply SHALL carry the attachments of the composer that finished uploading, with or without text, and the
-desktop then tells the agent where each file is. Once the desktop has written the reply — sent, or typed but
+desktop then tells the agent where each file is. A quick reply (`quick-replies`) SHALL carry none: the composer's attachments, ready or
+not, SHALL stay in the composer for the reply being written. Once the desktop has written the reply — sent, or typed but
 withheld — its attachments SHALL leave the composer and SHALL be listed by name on the reply. When the desktop
 refuses the reply before writing anything, its attachments SHALL return to the composer with its text, ready to
 send again; when it refuses because the session or an attachment was not found, the screen SHALL say so, and
@@ -109,3 +110,8 @@ return.
 
 - **WHEN** the agent raised a prompt just as the user sent a reply with an attachment, and the desktop refuses it
 - **THEN** the text and the attachment are back in the composer, ready to send once the agent can take a reply
+
+#### Scenario: A quick reply leaves the attachments
+
+- **WHEN** a photo finished uploading in the composer and the user taps a quick reply
+- **THEN** the desktop receives the sentence with no attachment, and the photo is still in the composer, ready to send
