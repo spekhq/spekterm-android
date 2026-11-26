@@ -146,32 +146,45 @@ private fun Header(session: Session?, c: Conversation?, bar: ReplyBarView.Bar, o
 @Composable
 private fun RowScope.HeaderText(session: Session?, c: Conversation?, bar: ReplyBarView.Bar) {
     val colors = MaterialTheme.colorScheme
-    Text(
-        session?.label?.ifEmpty { null } ?: stringResource(R.string.conversation_title_fallback),
-        Modifier.weight(1f, fill = false),
-        style = MaterialTheme.typography.labelLarge,
-        fontWeight = FontWeight.SemiBold,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-    )
+    val name: @Composable (Modifier) -> Unit = { modifier ->
+        Text(
+            session?.label?.ifEmpty { null } ?: stringResource(R.string.conversation_title_fallback),
+            modifier,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
     when (bar.kind) {
-        ReplyBarView.Kind.CLOSED -> Text(stringResource(R.string.reply_bar_closed), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+        ReplyBarView.Kind.CLOSED -> {
+            name(Modifier.weight(1f, fill = false))
+            Text(stringResource(R.string.reply_bar_closed), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+        }
         ReplyBarView.Kind.ASLEEP -> {
+            name(Modifier.weight(1f, fill = false))
             StateLabel(SessionsView.RowState.DORMANT)
             Text(stringResource(R.string.reply_bar_wake), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         else -> {
-            c?.let { SessionsView.screenState(it, session) }?.let { StateLabel(it) }
-            bar.waited?.let { w ->
-                Text(
-                    stringResource(replyLabelText(w.label)),
-                    Modifier.weight(1f, fill = false),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (w.label.settled) colors.error else colors.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            val state = c?.let { SessionsView.screenState(it, session) }
+            // The name and the reply's state keep what they need up to half, the state the rest (`idle-in-background` D4).
+            ShareRow(
+                start = { name(Modifier) },
+                label = { state?.let { StateLabel(it, inBackground = SessionsView.inBackground(it, session)) } },
+                end = {
+                    bar.waited?.let { w ->
+                        Text(
+                            stringResource(replyLabelText(w.label)),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (w.label.settled) colors.error else colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                },
+                modifier = Modifier.weight(1f, fill = false),
+            )
         }
     }
 }

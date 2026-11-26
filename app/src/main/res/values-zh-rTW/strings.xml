@@ -323,6 +323,7 @@
     <string name="sessions_filter_empty_working">沒有處理中的 session。</string>
     <string name="sessions_filter_empty_running">沒有執行中的 session。</string>
     <string name="sessions_filter_empty_idle">沒有閒置的 session。</string>
+    <string name="sessions_filter_empty_idle_background">沒有閒置但背景執行中的 session。</string>
     <string name="sessions_filter_empty_dormant">沒有休眠中的 session。</string>
     <string name="sessions_expand_all">全部展開</string>
     <string name="sessions_paused">連線已暫停。</string>
@@ -512,6 +513,7 @@
     <string name="state_ready">等你回應</string>
     <string name="state_busy">處理中</string>
     <string name="state_idle">閒置</string>
+    <string name="state_idle_background">閒置 · 背景執行中</string>
     <string name="state_dormant">休眠中</string>
     <string name="state_running">執行中</string>
 

@@ -494,6 +494,7 @@ private fun StatePill(bucket: Bucket, count: Int, selected: Boolean, onClick: ()
             when (bucket) {
                 Bucket.NEEDS_YOU -> StatusDot(spek.attention)
                 Bucket.WORKING, Bucket.RUNNING -> StatusDot(spek.working)
+                Bucket.IDLE_BACKGROUND -> IdleBackgroundDot()
                 Bucket.IDLE -> StatusDot(spek.working, hollow = true)
                 Bucket.DORMANT -> StatusDot(spek.dormant, hollow = true)
             }
@@ -508,6 +509,7 @@ private fun StatePill(bucket: Bucket, count: Int, selected: Boolean, onClick: ()
 private fun bucketWord(bucket: Bucket): Int = when (bucket) {
     Bucket.NEEDS_YOU -> R.string.sessions_bucket_needs_you
     Bucket.WORKING -> R.string.state_busy
+    Bucket.IDLE_BACKGROUND -> R.string.state_idle_background
     Bucket.RUNNING -> R.string.state_running
     Bucket.IDLE -> R.string.state_idle
     Bucket.DORMANT -> R.string.state_dormant
@@ -517,6 +519,7 @@ private fun emptyText(bucket: Bucket): Int = when (bucket) {
     Bucket.NEEDS_YOU -> R.string.sessions_filter_empty_needs_you
     Bucket.WORKING -> R.string.sessions_filter_empty_working
     Bucket.RUNNING -> R.string.sessions_filter_empty_running
+    Bucket.IDLE_BACKGROUND -> R.string.sessions_filter_empty_idle_background
     Bucket.IDLE -> R.string.sessions_filter_empty_idle
     Bucket.DORMANT -> R.string.sessions_filter_empty_dormant
 }
@@ -563,15 +566,25 @@ private fun SessionRow(
                     // Faint: it tells agent from shell, but most rows are agents and it must not compete with the state.
                     tint = MaterialTheme.colorScheme.outline,
                 )
-                Column(Modifier.weight(1f)) {
-                    Text(session.label.ifEmpty { session.id }, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    val background = SessionsView.backgroundLine(SessionsView.backgroundCounts(SessionsView.background(session)))?.text()
-                    for (line in listOfNotNull(relation, children, background)) {
-                        Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-                // An offer takes the place of "Waiting for you" only; working or a choice still shows (close-offer D5).
-                if (!(row.offered && (row.state == RowState.READY || row.state == RowState.IDLE))) StateLabel(row.state)
+                val background = SessionsView.backgroundLine(SessionsView.backgroundCounts(SessionsView.background(session)))?.text()
+                // The name keeps what it needs up to half, the state the rest (`idle-in-background` D4).
+                ShareRow(
+                    start = {
+                        Column {
+                            Text(session.label.ifEmpty { session.id }, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            for (line in listOfNotNull(relation, children, background)) {
+                                Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    },
+                    label = {
+                        // An offer takes the place of "Waiting for you" only; working or a choice still shows (close-offer D5).
+                        if (!(row.offered && (row.state == RowState.READY || row.state == RowState.IDLE))) StateLabel(row.state, inBackground = row.background, wrap = true)
+                    },
+                    modifier = Modifier.weight(1f),
+                    spacing = 14.dp,
+                    labelAtEnd = true,
+                )
             }
             if (row.offered) CloseOffer(answers, actionsEnabled, onAnswer, Modifier.fillMaxWidth().padding(start = 34.dp, top = 4.dp))
         }

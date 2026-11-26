@@ -55,9 +55,16 @@ object SessionsView {
 
     /**
      * [offered]: its agent asked to close it (`close-offer`). [depth] and [nested]: its place in the group's handoff
-     * tree (`session-relations` D1).
+     * tree (`session-relations` D1). [background]: idle with work in the background ([inBackground], `idle-in-background` D1).
      */
-    data class Row(val session: Session, val state: RowState, val offered: Boolean = false, val depth: Int = 0, val nested: Boolean = false)
+    data class Row(
+        val session: Session,
+        val state: RowState,
+        val offered: Boolean = false,
+        val depth: Int = 0,
+        val nested: Boolean = false,
+        val background: Boolean = false,
+    )
 
     /** How many sessions of a group need the user (design D1), each counted once (`close-offer` D5). */
     data class Summary(val choice: Int, val ready: Int, val offers: Int = 0)
@@ -88,15 +95,17 @@ object SessionsView {
     }
 
     /** The states the summary above the list counts, in its order (`session-state-summary` D1). */
-    enum class Bucket { NEEDS_YOU, WORKING, RUNNING, IDLE, DORMANT }
+    enum class Bucket { NEEDS_YOU, WORKING, IDLE_BACKGROUND, RUNNING, IDLE, DORMANT }
 
     /**
      * A row's bucket, the first that applies: a choice, an offer to close or an unseen ready agent needs the user —
-     * exactly what the collapsed headings count ([Group.summary]) — then working, running, idle, dormant (D1).
+     * exactly what the collapsed headings count ([Group.summary]) — then working, idle with work in the background
+     * (`idle-in-background` D1, after needs you so an offer stays there), running, idle, dormant (D1).
      */
     fun bucket(row: Row): Bucket = when {
         row.state == RowState.CHOICE || row.offered || row.state == RowState.READY -> Bucket.NEEDS_YOU
         row.state == RowState.BUSY -> Bucket.WORKING
+        row.state == RowState.IDLE && row.background -> Bucket.IDLE_BACKGROUND
         row.state == RowState.IDLE -> Bucket.IDLE
         row.state == RowState.DORMANT -> Bucket.DORMANT
         else -> Bucket.RUNNING
@@ -146,6 +155,13 @@ object SessionsView {
      */
     fun background(session: Session): List<BackgroundTask> =
         if (session.running && session.isAgent) session.background.filter { it.kind != BackgroundTask.Kind.MONITOR } else emptyList()
+
+    /**
+     * Whether an idle agent says it runs work in the background (`idle-in-background` D1, D2): idle, and work as
+     * [background] shows it — monitors left out.
+     */
+    fun inBackground(state: RowState?, session: Session?): Boolean =
+        state == RowState.IDLE && session != null && background(session).isNotEmpty()
 
     /** How many tasks of each kind, in a fixed order and never a zero count (D2). */
     fun backgroundCounts(tasks: List<BackgroundTask>): List<Pair<BackgroundTask.Kind, Int>> =
@@ -206,7 +222,9 @@ object SessionsView {
         fun rows(sessions: List<Session>, tree: Boolean): List<Row> {
             val byId = sessions.associateBy { it.id }
             val placed = Relations.tree(sessions, if (tree) byId.keys else emptySet())
-            return placed.map { p -> byId.getValue(p.id).let { Row(it, state(it), SessionActions.offered(it), p.depth, p.nested) } }
+            return placed.map { p ->
+                byId.getValue(p.id).let { s -> state(s).let { st -> Row(s, st, SessionActions.offered(s), p.depth, p.nested, inBackground(st, s)) } }
+            }
         }
         return buildList {
             list.sessions.filter { it.folderId == null }.takeIf { it.isNotEmpty() }?.let { add(Group(null, null, true, rows(it, true))) }

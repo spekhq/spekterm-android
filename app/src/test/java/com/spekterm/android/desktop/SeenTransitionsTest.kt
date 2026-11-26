@@ -43,4 +43,12 @@ class SeenTransitionsTest {
         assertEquals(emptyList<String>(), t.next(list(s("b", wait = "busy"))))
         assertEquals(emptyList<String>(), t.next(list(s("c", seen = true, running = false), s("d", seen = true, target = "shell"))))
     }
+
+    @Test
+    fun idleWithWorkInTheBackgroundIsNewlyIdleToo() {
+        val t = SeenTransitions()
+        val shell = listOf(com.spekterm.android.net.BackgroundTask("t1", com.spekterm.android.net.BackgroundTask.Kind.SHELL))
+        assertEquals(emptyList<String>(), t.next(list(s("a", seen = false).copy(background = shell))))
+        assertEquals(listOf("a"), t.next(list(s("a", seen = true).copy(background = shell))))
+    }
 }

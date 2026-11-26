@@ -236,6 +236,7 @@ fun ConversationScreen(
                 subtitle = conversationSubtitle(
                     session?.let { s -> sessions.list?.let { Relations.groupName(s, it) } },
                     c?.let { SessionsView.screenState(it, session) },
+                    session,
                 ),
             ) {
                 // The session's folder's OpenSpec, as its group heading offers it (`session-detail-openspec` D1, D2).
@@ -1310,23 +1311,25 @@ private fun refusedText(code: String): UiText = when (code) {
 }
 
 /** Under the session's name: the repository it runs in (its group on the list), then its state. */
-private fun conversationSubtitle(repo: UiText?, state: RowState?): (@Composable () -> Unit)? =
+private fun conversationSubtitle(repo: UiText?, state: RowState?, session: Session?): (@Composable () -> Unit)? =
     if (repo == null && state == null) {
         null
     } else {
         {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                repo?.let {
-                    Text(
-                        it.text(),
-                        Modifier.weight(1f, fill = false),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                state?.let { StateLabel(it) }
-            }
+            // The repository keeps what it needs up to half, the state the rest (`idle-in-background` D4).
+            ShareRow(
+                start = {
+                    repo?.let {
+                        Text(
+                            it.text(),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                },
+                label = { state?.let { StateLabel(it, inBackground = SessionsView.inBackground(it, session)) } },
+            )
         }
     }

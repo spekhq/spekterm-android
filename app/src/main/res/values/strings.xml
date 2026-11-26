@@ -327,6 +327,7 @@
     <string name="sessions_filter_empty_working">No session is working.</string>
     <string name="sessions_filter_empty_running">No session is running.</string>
     <string name="sessions_filter_empty_idle">No session is idle.</string>
+    <string name="sessions_filter_empty_idle_background">No session is idle with work in the background.</string>
     <string name="sessions_filter_empty_dormant">No session is dormant.</string>
     <string name="sessions_expand_all">Expand all</string>
     <string name="sessions_paused">The connection is paused.</string>
@@ -521,6 +522,7 @@
     <string name="state_ready">Waiting for you</string>
     <string name="state_busy">Working</string>
     <string name="state_idle">Idle</string>
+    <string name="state_idle_background">Idle · running in background</string>
     <string name="state_dormant">Dormant</string>
     <string name="state_running">Running</string>
 

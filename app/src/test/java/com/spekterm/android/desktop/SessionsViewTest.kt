@@ -372,4 +372,69 @@ class SessionsViewTest {
         assertEquals(0, row.depth)
         assertFalse(row.nested)
     }
+
+    private val shell = BackgroundTask("t1", BackgroundTask.Kind.SHELL, "npm run dev")
+
+    private fun busyIn(vararg kinds: BackgroundTask.Kind) = kinds.mapIndexed { i, k -> BackgroundTask("t$i", k) }
+
+    @Test
+    fun anIdleAgentSaysItRunsWorkInTheBackground() {
+        val idle = SessionsView.RowState.IDLE
+        fun s(wait: String, seen: Boolean? = true, running: Boolean = true, work: List<BackgroundTask> = listOf(shell)) =
+            Session("a", null, "claude", running = running, wait = wait, seen = seen, background = work)
+        fun of(session: Session) = SessionsView.inBackground(SessionsView.state(session), session)
+        assertTrue(of(s("ready")))
+        assertTrue(of(s("ready", work = busyIn(BackgroundTask.Kind.AGENT))))
+        assertTrue(of(s("ready", work = busyIn(BackgroundTask.Kind.OTHER))))
+        assertFalse(of(s("ready", work = emptyList())))
+        assertFalse(of(s("ready", work = busyIn(BackgroundTask.Kind.MONITOR))))
+        assertFalse(of(s("ready", seen = false)))
+        assertFalse(of(s("busy", seen = null)))
+        assertFalse(of(s("awaiting-choice", seen = null)))
+        assertFalse(of(s("unknown", seen = null)))
+        assertFalse(of(s("ready", running = false)))
+        assertFalse(SessionsView.inBackground(idle, null))
+        // The state under a title: the conversation's own wait, seen from the list.
+        val seen = s("ready")
+        assertTrue(SessionsView.inBackground(SessionsView.screenState(watched("a").copy(wait = "ready"), seen), seen))
+        assertFalse(SessionsView.inBackground(SessionsView.screenState(Conversation("a", wait = "ready"), seen), seen))
+    }
+
+    @Test
+    fun idleWithWorkInTheBackgroundIsAStateOfItsOwnInTheSummary() {
+        val groups = of(
+            agent("w", "busy"),
+            agent("ib", "ready", seen = true).copy(background = listOf(shell)),
+            Session("sh", "f1", "shell", running = true),
+            agent("i", "ready", seen = true),
+        )
+        val rows = groups.flatMap { it.rows }.associateBy { it.session.id }
+        assertEquals(SessionsView.Bucket.IDLE_BACKGROUND, SessionsView.bucket(rows.getValue("ib")))
+        assertEquals(SessionsView.Bucket.IDLE, SessionsView.bucket(rows.getValue("i")))
+        assertEquals(
+            listOf(SessionsView.Bucket.WORKING to 1, SessionsView.Bucket.IDLE_BACKGROUND to 1, SessionsView.Bucket.RUNNING to 1, SessionsView.Bucket.IDLE to 1),
+            SessionsView.summary(groups),
+        )
+        assertEquals(listOf("ib"), SessionsView.filtered(groups, SessionsView.Bucket.IDLE_BACKGROUND).flatMap { g -> g.rows.map { it.session.id } })
+        assertEquals(listOf("i"), SessionsView.filtered(groups, SessionsView.Bucket.IDLE).flatMap { g -> g.rows.map { it.session.id } })
+        // Not counted by a collapsed heading.
+        assertEquals(SessionsView.Summary(0, 0, 0), groups.single().summary)
+    }
+
+    @Test
+    fun anOfferWithWorkInTheBackgroundStillNeedsTheUser() {
+        val groups = of(agent("os", "ready", seen = true, offered = true).copy(background = listOf(shell)))
+        val row = groups.single().rows.single()
+        assertEquals(SessionsView.Bucket.NEEDS_YOU, SessionsView.bucket(row))
+        assertEquals(1, groups.single().summary.offers)
+    }
+
+    @Test
+    fun theIdleBackgroundFilterKeepsItsPlaceAtZero() {
+        val summary = listOf(SessionsView.Bucket.WORKING to 1, SessionsView.Bucket.IDLE to 2)
+        assertEquals(
+            listOf(SessionsView.Bucket.WORKING to 1, SessionsView.Bucket.IDLE_BACKGROUND to 0, SessionsView.Bucket.IDLE to 2),
+            SessionsView.chips(summary, SessionsView.Bucket.IDLE_BACKGROUND),
+        )
+    }
 }

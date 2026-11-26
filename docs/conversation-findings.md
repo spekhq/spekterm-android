@@ -1488,3 +1488,45 @@ Screenshots kept outside the repository.
 | The chips' nodes in the accessibility tree: the whole sentence each, 「會有什麼風險或我要特別決策的嗎？」 included where the chip shows it cut | pass. Not listened to with TalkBack: kewang does not use it and agreed (2026-11-21) to take the node text as the check |
 
 Afterwards: the theme set back to Dark, the app's language to the system's, auto-rotate on again.
+
+## Idle with work in the background (`idle-in-background`)
+
+### The suites (task 3.1)
+
+2026-11-27. `./gradlew test assembleDebug`: green, with the new `SessionsViewTest` cases (`inBackground` for each kind
+and wait state, the summary's order working → idle · running in background → running → idle, both filters, an offer
+with a shell staying needs you, the selected filter kept at 0) and `SeenTransitionsTest` (idle with a shell is newly
+idle). Control groups, each run once and reverted: counting monitors in `inBackground` and dropping its idle check each
+turned `anIdleAgentSaysItRunsWorkInTheBackground` red; putting the new branch first in `bucket` turned
+`anOfferWithWorkInTheBackgroundStillNeedsTheUser` red. `ANDROID_SERIAL=emulator-5554 ./gradlew connectedDebugAndroidTest`
+(AVD `Pixel_9`, Android 16, cold-booted: its snapshot failed to load; `adb devices` listed the emulator alone): 249,
+all pass but `DesktopRaceTest`'s assumption (no race arguments, as before) — the new `StateLabelTest` (6: the words of
+the three states, `ShareRow` with a short name, a long name beside a long and a short state, a name shorter than half,
+a cut state still found by its whole words at `fontScale = 2`).
+
+### End to end on the emulator against the dev desktop (task 3.2)
+
+2026-11-27 01:05–01:22 (+08:00), the `Pixel_9` AVD (412 dp wide) with this change's debug build, paired by a link cut
+to 10.0.2.2 with the dev desktop started from source (spekterm `59bfc49` with other changes uncommitted, port 47616,
+CDP 9411). Test session: a handoff (`tools/drop-handoff.mjs`) to `spekterm-android` telling the agent to run
+`sleep 1500` in the background and end its turn; later replies from the phone. The desktop's window never showed the
+session, so only the phone's looking counted. A shell's end was made by killing that `sleep`. Driven over adb;
+screenshots kept outside the repository.
+
+| What | Outcome |
+|---|---|
+| The turn ended with the shell running, nobody looking: the row | pass: "Waiting for you" in the attention color, "Background: 1 shell" under the name; summary "Needs you 1" |
+| The conversation opened: under the title | pass: "spekterm-android · Idle · running in bac…" — the repository (about 103 dp) keeps its width, the label the rest, cut with the dot and "Idle" kept (design D4: English beside a long repository name is cut at the default size); the item below "1 running in the background" |
+| Back on the list | pass: "Idle · running in background" with its own dot (idle's ring filled at 40 %), wrapped on two lines beside a name cut at half; summary "Idle · running in background 1", "Idle 7", in that order |
+| Tapping the new pill | pass: only that session, "Show all" offered |
+| Conversation → OpenSpec → change → Proposal: the reply bar | pass: the name cut at half, "Idle · running in background" whole |
+| 1.3× font | pass: row wrapped; the title "spekterm-andr… · Idle · running…" and the reply bar cut, dot and "Idle" kept |
+| Largest font (2.0×) | pass: the row's label on three lines beside "Phone che…"; title "spekter… · Idle · ru…"; the summary's pill "1 Idle · running in background" on one line, not cut by its round shape (no change needed) |
+| 中文（台灣）, light and dark, 1.0× | pass: 「閒置 · 背景執行中」 whole in all three places, also under the title beside 「spekterm-android」; pill 「1 閒置 · 背景執行中」 then 「7 閒置」 |
+| The dot | pass: light — a green ring with a pale fill; dark — a green ring with a dark-green fill; both told apart from idle's empty ring and working's solid dot. Kept at 40 % |
+| The title's state above the background item (「閒置 · 背景執行中」, then 「背景執行中：1 個」) | reads as said twice, but the first is the state and the second the list to open; left as is |
+| The shell ended with the conversation open | pass: the title went Working → Idle and the item went away; on the list, still filtered by the new state, its pill "0" with "No session is idle with work in the background." and "Show all" |
+| A shell started again by a reply, then ended while the list was on screen | pass: the row went "Working" (the task's notice wakes the agent: seen here, so the design's unmeasured note holds) → "Waiting for you", with no background line |
+| A background subagent writing a story without tools, the agent ending its turn at once | pass: "Idle · running in background" with "Background: 1 subagent" for about 90 s, then Working (the subagent's notice) → "Waiting for you" with nobody looking. Whether the first idle came from the held turn or from the phone having just looked cannot be told apart from the phone; the desktop's code counts a held turn as seen |
+| The session renamed "pc" | pass: the name whole and "Idle · running in background" on one line at the row's end |
+| Found on the way, fixed | the new label's text was Medium weight while "Idle" is Normal; set to Normal |
