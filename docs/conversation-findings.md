@@ -1530,3 +1530,13 @@ screenshots kept outside the repository.
 | A background subagent writing a story without tools, the agent ending its turn at once | pass: "Idle · running in background" with "Background: 1 subagent" for about 90 s, then Working (the subagent's notice) → "Waiting for you" with nobody looking. Whether the first idle came from the held turn or from the phone having just looked cannot be told apart from the phone; the desktop's code counts a held turn as seen |
 | The session renamed "pc" | pass: the name whole and "Idle · running in background" on one line at the row's end |
 | Found on the way, fixed | the new label's text was Medium weight while "Idle" is Normal; set to Normal |
+
+### On the Pixel (task 3.3)
+
+2026-11-27 07:42–07:52 (+08:00), the Pixel 7 with this change's debug build (`adb install -r`; its previous pairing
+backed up first), paired at 07:49:50 by a link from the dev desktop that spekterm's `idle-with-background-work`
+session started from its worktree (`idle-background`, `8c8ca56` with that change uncommitted, port 47616) — the
+maintainer tapped Pair. Log: `attempt … source=pair` then `authenticated address=192.168.0.199 route=direct`, the
+list, then conversations watched and unwatched four times and one reply sent (`send outcome=Submitted`). The
+maintainer used it for real: "測試沒問題" — pass (maintainer). No screenshot: the Play build was in front when the
+evidence was collected, and the phone is not driven while in use.
