@@ -325,9 +325,11 @@ once, in the first of these states that applies:
 1. **needs you**: a running agent that asks for a choice, whose agent offered to close it (`close-offer`), or that
    waits for input and is not marked as seen by the desktop — the sessions the collapsed headings count;
 2. **working**: a running agent that works;
-3. **running**: a running shell, and a running agent whose wait state is unknown;
-4. **idle**: a running agent waiting for input that the desktop marks as seen;
-5. **dormant**: a session that is not running.
+3. **idle · running in background**: a running agent waiting for input that the desktop marks as seen and that
+   runs work in the background (`background-tasks`);
+4. **running**: a running shell, and a running agent whose wait state is unknown;
+5. **idle**: any other running agent waiting for input that the desktop marks as seen;
+6. **dormant**: a session that is not running.
 
 The states SHALL be listed in that order, each only when it has at least one session, each with the dot its rows show
 and its number, and each SHALL be labeled for accessibility with its state and its number. Every state SHALL be
@@ -404,3 +406,18 @@ desktop lists none, or has no window).
 
 - **WHEN** every listed session is working
 - **THEN** the summary shows only working, with the number of sessions
+
+#### Scenario: Idle with work in the background
+
+- **WHEN** the desktop lists one working agent, one idle agent with a background shell, one shell session and one
+  idle agent with none
+- **THEN** the summary shows working 1, idle · running in background 1, running 1 and idle 1, in that order, each
+  with its rows' dot; filtering by idle · running in background shows only the first idle agent, and filtering by
+  idle only the second
+
+#### Scenario: The work ends while filtered
+
+- **WHEN** the list is filtered by idle · running in background and the only such session's agent reports no
+  background work while the user looks at its conversation
+- **THEN** back on the list, the filter stays with the number 0 and the list says no session is idle with work in
+  the background
