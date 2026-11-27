@@ -1,5 +1,7 @@
 package com.spekterm.android.service
 
+import com.spekterm.android.net.HotspotSearch
+import com.spekterm.android.net.Route
 import com.spekterm.android.net.CloseInfo
 import com.spekterm.android.net.RelayLeg
 import com.spekterm.android.net.RelayOutcome
@@ -122,5 +124,18 @@ class RelayGateTest {
         assertNull(identityInput(RemoteClient.OpenResult.Relayed(RelayOutcome.TimedOut)))
         assertEquals(IdentityTracker.Outcome.MISMATCH, identityInput(RemoteClient.OpenResult.PinMismatch("trust")))
         assertEquals(IdentityTracker.Outcome.UNREACHABLE, identityInput(RemoteClient.OpenResult.Unreachable(null)))
+    }
+
+
+    @Test
+    fun aHotspotSaysNothingAboutTheDesktopsIdentity() {
+        val hotspot = Route.Hotspot("10.100.21.74", 24)
+        val direct = Route.Direct("10.100.21.213")
+        val searched = RemoteClient.OpenResult.Searched(HotspotSearch.Outcome.NONE_FOUND, 253, 3, 3)
+        assertNull(identityInput(hotspot, searched, onHotspot = false))
+        assertNull(identityInput(hotspot, RemoteClient.OpenResult.PinMismatch("trust"), onHotspot = false))
+        // The desktop's old address on the hotspot may be another computer's now (`hotspot-scan` D3 4).
+        assertNull(identityInput(direct, RemoteClient.OpenResult.PinMismatch("trust"), onHotspot = true))
+        assertEquals(IdentityTracker.Outcome.MISMATCH, identityInput(Route.Direct("192.168.0.199"), RemoteClient.OpenResult.PinMismatch("trust"), onHotspot = false))
     }
 }

@@ -78,4 +78,43 @@ class StatusTest {
         assertEquals(row, Status().roundStarted(Unreachability.RelayRow("team.example")).roundFailed(failed).relay)
         assertNull(Status().roundStarted().relay)
     }
+
+
+    // `hotspot-scan` D6.
+    private val hotspotRow = Status.HotspotRow("10.100.21.0/24", 24)
+
+    @Test
+    fun aHotspotRowShowsOnceSearchedThenItsOutcomeUntilARoundConnects() {
+        val started = Status().roundStarted(hotspots = listOf(hotspotRow))
+        assertFalse(started.hotspots.single().shown)
+        val searching = started.hotspotStarted("10.100.21.0/24")
+        assertEquals(Status.HotspotState.SEARCHING, searching.hotspots.single().state)
+        val failed = searching.hotspotFinished("10.100.21.0/24", Status.HotspotState.NONE_FOUND).roundFailed(report)
+        assertEquals(Status.HotspotState.NONE_FOUND, failed.hotspots.single().state)
+        assertTrue(failed.roundStarted().pinnedOpen("10.100.21.213").hotspots.isEmpty())
+        assertTrue(failed.pinnedOpen("10.100.21.213").hotspots.isEmpty())
+        assertTrue(failed.paused().hotspots.isEmpty())
+    }
+
+    @Test
+    fun aTooWideHotspotShowsFromTheRoundsStartAndStaysTooWide() {
+        val wide = Status.HotspotRow("10.100.0.0/16", 16, Status.HotspotState.TOO_WIDE)
+        val status = Status().roundStarted(hotspots = listOf(wide)).hotspotStarted("10.100.0.0/16")
+        assertTrue(status.hotspots.single().shown)
+        assertEquals(Status.HotspotState.TOO_WIDE, status.hotspots.single().state)
+    }
+
+    @Test
+    fun aRoundWithoutAHotspotHasNoRow() {
+        assertTrue(Status().roundStarted().hotspots.isEmpty())
+    }
+
+    @Test
+    fun theDefaultNetworkChangingLeavesAConnectionOverTheHotspot() {
+        assertFalse(cancelsOnDefaultChange("mobile", overHotspot = true, newDefault = "wifi"))
+        assertFalse(cancelsOnDefaultChange(null, overHotspot = true, newDefault = "wifi"))
+        assertTrue(cancelsOnDefaultChange("mobile", overHotspot = false, newDefault = "wifi"))
+        assertFalse(cancelsOnDefaultChange("wifi", overHotspot = false, newDefault = "wifi"))
+        assertFalse(cancelsOnDefaultChange(null, overHotspot = false, newDefault = "wifi"))
+    }
 }

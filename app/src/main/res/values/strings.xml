@@ -797,6 +797,11 @@
     <string name="reason_desktop_offline_advice">It may be asleep, off or offline, or spekterm may not be running or not on the team.</string>
     <string name="reason_not_the_desktop_relay">The desktop reached through the team server is not the paired desktop.</string>
     <string name="relay_row">Team server (relay) · %1$s</string>
+    <!-- `hotspot-scan`: the phone's own hotspot, searched for the desktop. -->
+    <string name="hotspot_row">This phone\'s hotspot · %1$s</string>
+    <string name="hotspot_searching">searching</string>
+    <string name="hotspot_none_found">no desktop found</string>
+    <string name="hotspot_too_wide">too large to search (/%1$d)</string>
     <string name="relay_outcome_desktop_certificate">not the desktop</string>
     <string name="relay_outcome_desktop_offline">desktop not connected to it</string>
     <string name="relay_outcome_desktop_refused">the desktop refused</string>

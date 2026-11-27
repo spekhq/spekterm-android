@@ -26,20 +26,39 @@ data class RaceResult<K, T>(
     val cancelled: List<K>,
 )
 
-/** A candidate of a connection round (`phone-relay` D3): one of the desktop's addresses, or the team server's relay. */
+/**
+ * A candidate of a connection round (`phone-relay` D3): one of the desktop's addresses, a search of the phone's own
+ * hotspot — [address] and [prefix] being the phone's own there (`hotspot-scan` D2) — or the team server's relay.
+ */
 sealed interface Route {
     data class Direct(val address: String) : Route
+
+    data class Hotspot(val address: String, val prefix: Int) : Route
 
     data class Relay(val host: String) : Route
 }
 
-/** How long after the previous start a candidate starts: 250 ms for an address, 1 s for the relay (D3). */
-fun delayBefore(route: Route): Long = when (route) {
-    is Route.Direct -> STAGGER_MS
-    is Route.Relay -> RELAY_DELAY_MS
+/**
+ * How long after the previous start ([previous]) a candidate starts: 250 ms for an address or a hotspot search; for
+ * the relay 1 s, or 3 s after a hotspot search (`phone-relay` D3, `hotspot-scan` D2).
+ */
+fun delayBefore(route: Route, previous: Route? = null): Long = when (route) {
+    is Route.Direct, is Route.Hotspot -> STAGGER_MS
+    is Route.Relay -> if (previous is Route.Hotspot) RELAY_AFTER_HOTSPOT_MS else RELAY_DELAY_MS
 }
 
 const val RELAY_DELAY_MS = 1_000L
+const val RELAY_AFTER_HOTSPOT_MS = 3_000L
+
+/**
+ * The address a round's winner reached, for the status screen, the log and the address stored: the host a hotspot
+ * search found (never the phone's own, which its route holds), an address as it is, the team server's host.
+ */
+fun winnerAddress(route: Route, opened: RemoteClient.OpenResult.Open): String = when (route) {
+    is Route.Direct -> route.address
+    is Route.Hotspot -> opened.address ?: route.address
+    is Route.Relay -> route.host
+}
 
 /**
  * A staggered race over [addresses] (`desktop-connection`, "Try the pairing's addresses"; `scan-connect-zh` D5).
@@ -56,7 +75,7 @@ suspend fun <K, T> race(
     stagger: Long = STAGGER_MS,
     onStart: (K) -> Unit = {},
     onOutcome: (K, RemoteClient.OpenResult) -> Unit = { _, _ -> },
-    delayBefore: (K) -> Long = { stagger },
+    delayBefore: (K, previous: K) -> Long = { _, _ -> stagger },
 ): RaceResult<K, T> = coroutineScope {
     val events = Channel<Event<K, T>>(Channel.UNLIMITED) { (it as? Event.Done)?.drop(drop) }
     val finished = LinkedHashMap<K, RemoteClient.OpenResult>()
@@ -76,7 +95,7 @@ suspend fun <K, T> race(
             if (!events.trySend(event).isSuccess) event.drop(drop)
         }
         if (started.size < addresses.size) {
-            val next = delayBefore(addresses[started.size])
+            val next = delayBefore(addresses[started.size], address)
             launch {
                 delay(next)
                 events.trySend(Event.Tick(index))

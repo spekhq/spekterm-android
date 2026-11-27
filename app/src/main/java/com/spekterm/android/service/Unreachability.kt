@@ -69,13 +69,14 @@ object Unreachability {
         is RemoteClient.OpenResult.Unreachable -> outcome(result.cause)
         is RemoteClient.OpenResult.Open -> Outcome.FAILED
         is RemoteClient.OpenResult.Relayed -> Outcome.FAILED
+        is RemoteClient.OpenResult.Searched -> Outcome.FAILED
     }
 
     /** What a relay attempt came to, for the status screen and the reason (`phone-relay` D6). */
     fun relayResult(result: RemoteClient.OpenResult): RelayResult = when (result) {
         is RemoteClient.OpenResult.PinMismatch -> RelayResult.DESKTOP_CERTIFICATE
         is RemoteClient.OpenResult.Unreachable -> addressLike(outcome(result.cause))
-        is RemoteClient.OpenResult.Open -> RelayResult.FAILED
+        is RemoteClient.OpenResult.Open, is RemoteClient.OpenResult.Searched -> RelayResult.FAILED
         is RemoteClient.OpenResult.Relayed -> when (val o = result.outcome) {
             is RelayOutcome.Network -> addressLike(outcome(o.cause))
             RelayOutcome.TimedOut -> RelayResult.TIMED_OUT
@@ -155,21 +156,22 @@ object Unreachability {
      * The report of a connection round over [routes] in which nothing opened: the direct addresses in the order tried,
      * then the relay ([relay], `null` when the phone holds no grant) with its result.
      */
-    fun report(routes: List<Route>, race: RaceResult<Route, *>, network: Network, relay: RelayRow?): Report {
+    fun report(routes: List<Route>, race: RaceResult<Route, *>, network: Network, relay: RelayRow?, onHotspot: (String) -> Boolean = { false }): Report {
         val outcomes = routes.filterIsInstance<Route.Direct>().map { it.address to (race.finished[it]?.let(::outcome) ?: Outcome.NOT_TRIED) }
         val relayRoute = routes.filterIsInstance<Route.Relay>().firstOrNull()
         val row = relay?.let { row ->
             val finished = relayRoute?.let { race.finished[it] }
             row.copy(result = finished?.let(::relayResult), started = relayRoute != null && relayRoute !in race.notTried)
         }
-        return report(outcomes, network, row)
+        return report(outcomes, network, row, onHotspot)
     }
 
     /**
      * The spec's rules, the first that applies. Address kinds, refusals and "no answer" look at the direct addresses
-     * only; "not the desktop" also counts the connection inside the relay (`phone-relay` D6).
+     * only; "not the desktop" also counts the connection inside the relay (`phone-relay` D6), and not an address on the
+     * phone's hotspot ([onHotspot]), which may be another computer's (`hotspot-scan` D3 4).
      */
-    fun report(outcomes: List<Pair<String, Outcome>>, network: Network, relay: RelayRow? = null): Report {
+    fun report(outcomes: List<Pair<String, Outcome>>, network: Network, relay: RelayRow? = null, onHotspot: (String) -> Boolean = { false }): Report {
         val kinds = outcomes.map { kind(it.first) }
         val noOther = kinds.none { it == AddressKind.OTHER }
         fun first(outcome: Outcome) = outcomes.firstOrNull { it.second == outcome }?.first
@@ -177,7 +179,7 @@ object Unreachability {
             Report(outcomes, network, reason, address, tailscaleHint, relay)
         return when {
             network.kind == NetworkKind.NONE -> report(Reason.NO_NETWORK)
-            first(Outcome.CERTIFICATE) != null -> report(Reason.NOT_THE_DESKTOP, first(Outcome.CERTIFICATE))
+            notTheDesktop(outcomes, onHotspot) != null -> report(Reason.NOT_THE_DESKTOP, notTheDesktop(outcomes, onHotspot))
             relay?.result == RelayResult.DESKTOP_CERTIFICATE -> report(Reason.NOT_THE_DESKTOP)
             first(Outcome.REFUSED) != null -> report(Reason.REFUSED, first(Outcome.REFUSED))
             relay?.result == RelayResult.DESKTOP_OFFLINE -> report(Reason.DESKTOP_OFFLINE, relay.host)
@@ -187,6 +189,9 @@ object Unreachability {
             else -> report(Reason.UNREACHABLE)
         }
     }
+
+    private fun notTheDesktop(outcomes: List<Pair<String, Outcome>>, onHotspot: (String) -> Boolean): String? =
+        outcomes.firstOrNull { it.second == Outcome.CERTIFICATE && !onHotspot(it.first) }?.first
 
     private val IPV4 = Regex("^(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})$")
 

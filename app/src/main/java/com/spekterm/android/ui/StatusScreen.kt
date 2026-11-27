@@ -144,6 +144,21 @@ fun StatusScreen(
                         Small(pluralStringResource(R.plurals.status_addresses_count, addresses.size, addresses.size, pairing.port))
                         TextButton(onClick = { allAddresses = true }, contentPadding = PaddingValues(0.dp)) { Text(stringResource(R.string.status_show_all)) }
                     }
+                    // The phone's hotspots after the addresses, once searched or too wide to search (`hotspot-scan` D6).
+                    for (row in status.hotspots.filter { it.shown }) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(stringResource(R.string.hotspot_row, row.subnet), Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+                            Text(
+                                when (row.state) {
+                                    Status.HotspotState.SEARCHING, null -> stringResource(R.string.hotspot_searching)
+                                    Status.HotspotState.NONE_FOUND -> stringResource(R.string.hotspot_none_found)
+                                    Status.HotspotState.TOO_WIDE -> stringResource(R.string.hotspot_too_wide, row.prefix)
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                     // The team server last, while the desktop has given a grant (`phone-relay` D6).
                     pairing.relay?.let { grant ->
                         val row = (report?.relay ?: status.relay)?.takeIf { it.host == grant.host }

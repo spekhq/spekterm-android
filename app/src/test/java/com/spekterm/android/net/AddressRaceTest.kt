@@ -1,5 +1,6 @@
 package com.spekterm.android.net
 
+import org.junit.Assert.assertFalse
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -292,5 +293,114 @@ class AddressRaceTest {
         assertNull(result.winner)
         assertEquals(unreachable.outcome, result.finished[Route.Direct("a")])
         assertEquals(RemoteClient.OpenResult.Relayed(RelayOutcome.TimedOut), result.finished[sameHost])
+    }
+
+
+    // `hotspot-scan` D2: the hotspot search after the addresses, the relay 3 s after it.
+    private val hotspot = Route.Hotspot("10.100.21.74", 24)
+
+    private fun withHotspot(vararg addresses: String): List<Route> = addresses.map { Route.Direct(it) } + hotspot + relay
+
+    @Test
+    fun aHotspotAfterFailingAddressesStartsAtOnceAndTheRelayThreeSecondsLater() = runTest {
+        val startedAt = mutableMapOf<Route, Long>()
+        val result = race(
+            withHotspot("a", "b"),
+            open = { route -> if (route == relay) Attempt.Opened("relayed") else if (route == hotspot) awaitCancellation() else unreachable },
+            drop = {},
+            onStart = { startedAt[it] = currentTime },
+            delayBefore = ::delayBefore,
+        )
+        assertEquals(0L, startedAt[hotspot])
+        assertEquals(3_000L, startedAt[relay])
+        assertEquals(relay to "relayed", result.winner)
+    }
+
+    @Test
+    fun aHotspotSearchThatFindsNothingStartsTheRelayThen() = runTest {
+        val startedAt = mutableMapOf<Route, Long>()
+        race(
+            withHotspot("a"),
+            open = { route ->
+                when (route) {
+                    relay -> Attempt.Opened("relayed")
+                    hotspot -> { delay(500); Attempt.Failed(RemoteClient.OpenResult.Searched(HotspotSearch.Outcome.NONE_FOUND)) }
+                    else -> unreachable
+                }
+            },
+            drop = {},
+            onStart = { startedAt[it] = currentTime },
+            delayBefore = ::delayBefore,
+        )
+        assertEquals(500L, startedAt[relay])
+    }
+
+    @Test
+    fun withHangingAddressesTheHotspotStartsAQuarterSecondAfterTheLast() = runTest {
+        val startedAt = mutableMapOf<Route, Long>()
+        race(
+            withHotspot("a", "b"),
+            open = { route -> if (route == relay) Attempt.Opened("relayed") else awaitCancellation() },
+            drop = {},
+            onStart = { startedAt[it] = currentTime },
+            delayBefore = ::delayBefore,
+        )
+        assertEquals(250L, startedAt[Route.Direct("b")])
+        assertEquals(500L, startedAt[hotspot])
+        assertEquals(3_500L, startedAt[relay])
+    }
+
+    @Test
+    fun withoutAHotspotTheRelayStillStartsOneSecondAfterTheLastAddress() {
+        assertEquals(1_000L, delayBefore(relay, Route.Direct("a")))
+        assertEquals(3_000L, delayBefore(relay, hotspot))
+        assertEquals(250L, delayBefore(hotspot, Route.Direct("a")))
+    }
+
+    @Test
+    fun anAddressOpeningBeforeTheSearchEndsWins() = runTest {
+        var searchCancelled = false
+        val result = race(
+            withHotspot("a"),
+            open = { route ->
+                when (route) {
+                    Route.Direct("a") -> { delay(600); Attempt.Opened("direct") }
+                    hotspot -> try { awaitCancellation() } finally { searchCancelled = true }
+                    else -> Attempt.Opened("relayed")
+                }
+            },
+            drop = {},
+            delayBefore = ::delayBefore,
+        )
+        assertEquals(Route.Direct("a") to "direct", result.winner)
+        assertTrue(searchCancelled)
+    }
+
+    @Test
+    fun aSearchThatOpensAtTwoAndAHalfSecondsWinsAndTheRelayNeverStarts() = runTest {
+        val started = mutableListOf<Route>()
+        val result = race(
+            withHotspot("a"),
+            open = { route ->
+                when (route) {
+                    hotspot -> { delay(2_500); Attempt.Opened("found") }
+                    relay -> Attempt.Opened("relayed")
+                    else -> awaitCancellation()
+                }
+            },
+            drop = {},
+            onStart = { started += it },
+            delayBefore = ::delayBefore,
+        )
+        assertEquals(hotspot to "found", result.winner)
+        assertFalse(relay in started)
+    }
+
+    @Test
+    fun theWinnersAddressIsTheHostTheSearchFound() {
+        val found = RemoteClient.OpenResult.Open(RemoteConnection(), address = "10.100.21.213")
+        assertEquals("10.100.21.213", winnerAddress(hotspot, found))
+        assertEquals("a", winnerAddress(Route.Direct("a"), RemoteClient.OpenResult.Open(RemoteConnection())))
+        assertEquals("team.example", winnerAddress(relay, RemoteClient.OpenResult.Open(RemoteConnection())))
     }
 }

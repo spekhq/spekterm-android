@@ -5,6 +5,7 @@ import com.spekterm.android.net.RelayLeg
 import com.spekterm.android.net.RelayOutcome
 import com.spekterm.android.net.RemoteClient
 import com.spekterm.android.net.RemoteError
+import com.spekterm.android.net.Route
 import com.spekterm.android.store.RelayGrant
 
 /** What the phone does after the team server's answer or close (`phone-relay` D4; server protocol section 13.6). */
@@ -147,5 +148,15 @@ fun identityInput(result: RemoteClient.OpenResult): IdentityTracker.Outcome? = w
     is RemoteClient.OpenResult.Open -> IdentityTracker.Outcome.MATCH
     is RemoteClient.OpenResult.PinMismatch -> IdentityTracker.Outcome.MISMATCH
     is RemoteClient.OpenResult.Unreachable -> IdentityTracker.Outcome.UNREACHABLE
-    is RemoteClient.OpenResult.Relayed -> null
+    is RemoteClient.OpenResult.Relayed, is RemoteClient.OpenResult.Searched -> null
+}
+
+/**
+ * The same for an attempt of a round on [route]: nothing from a hotspot search, nor from a direct address on the
+ * phone's hotspot ([onHotspot]), whose hosts may be other computers (`hotspot-scan` D3 4).
+ */
+fun identityInput(route: Route, result: RemoteClient.OpenResult, onHotspot: Boolean): IdentityTracker.Outcome? = when {
+    route is Route.Hotspot -> null
+    onHotspot && result !is RemoteClient.OpenResult.Open -> null
+    else -> identityInput(result)
 }

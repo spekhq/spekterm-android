@@ -133,7 +133,7 @@ object RelayClient {
                     RemoteClient.OpenResult.Relayed(RelayOutcome.TimedOut)
                 }
                 is RemoteClient.OpenResult.Open -> result.copy(leg = attempt.leg)
-                is RemoteClient.OpenResult.PinMismatch, is RemoteClient.OpenResult.Relayed -> {
+                is RemoteClient.OpenResult.PinMismatch, is RemoteClient.OpenResult.Relayed, is RemoteClient.OpenResult.Searched -> {
                     attempt.cancel()
                     result
                 }

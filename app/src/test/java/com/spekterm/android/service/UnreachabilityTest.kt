@@ -189,4 +189,15 @@ class UnreachabilityTest {
             Unreachability.relayResult(com.spekterm.android.net.RemoteClient.OpenResult.PinMismatch("trust")),
         )
     }
+
+
+    @Test
+    fun aMismatchOnTheHotspotIsNotNotTheDesktop() {
+        val outcomes = listOf("192.168.0.199" to Outcome.TIMED_OUT, "10.100.21.213" to Outcome.CERTIFICATE)
+        val report = Unreachability.report(outcomes, mobile) { it.startsWith("10.100.21.") }
+        assertNotEquals(Reason.NOT_THE_DESKTOP, report.reason)
+        // The row still shows the mismatch.
+        assertEquals(Outcome.CERTIFICATE, report.outcomes.toMap()["10.100.21.213"])
+        assertEquals(Reason.NOT_THE_DESKTOP, Unreachability.report(outcomes, mobile).reason)
+    }
 }

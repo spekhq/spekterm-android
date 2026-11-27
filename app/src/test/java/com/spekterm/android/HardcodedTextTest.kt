@@ -36,7 +36,7 @@ class HardcodedTextTest {
     private val allowedLiterals = setOf(
         "spekterm", // the product name
         "text/plain", "image/jpeg", "application/pdf",
-        "malformed answer", "no stream", "race over", // exception and cancellation messages, for the log
+        "malformed answer", "no stream", "race over", "search over", // exception and cancellation messages, for the log
         "Connection refused", // matched in exception messages (Unreachability)
         "close", "closed", // a close code beside it, as diagnostics ("Last disconnect: close 4005")
         "0000global", // a list key, "\u0000global"

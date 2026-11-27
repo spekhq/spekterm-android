@@ -90,6 +90,8 @@ class ConnectionLog(
         // `phone-relay`: the relay grant (source, change; never the grant id or secret), the team server's answers
         // (error code, retryAt) and why the relay is left out (reason, until).
         RELAY_GRANT, RELAY_ANSWER, RELAY_ASIDE,
+        // `hotspot-scan`: a search of the phone's hotspot (prefix length, counts, outcome, duration; never an address).
+        HOTSPOT,
     }
 
     companion object {

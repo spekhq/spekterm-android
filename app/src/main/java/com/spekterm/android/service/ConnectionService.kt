@@ -37,6 +37,12 @@ import com.spekterm.android.net.RelayLeg
 import com.spekterm.android.net.RelayOutcome
 import com.spekterm.android.net.Route
 import com.spekterm.android.net.delayBefore
+import com.spekterm.android.net.Hotspot
+import com.spekterm.android.net.HotspotSearch
+import com.spekterm.android.net.Hotspots
+import com.spekterm.android.net.winnerAddress
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.content.pm.ApplicationInfo
 import java.io.File
 import com.spekterm.android.store.Pairing
@@ -77,6 +83,8 @@ class ConnectionService : Service() {
     @Volatile private var current: RemoteConnection? = null
     @Volatile private var connectedNetwork: Network? = null
     @Volatile private var defaultNetwork: Network? = null
+    /** The hotspot network the connection in use goes over, `null` when it goes through the default one (`hotspot-scan` D5). */
+    @Volatile private var connectedHotspot: Network? = null
     @Volatile private var desktopName = "spekterm"
     private var registered = false
     @Volatile private var destroyed = false
@@ -209,17 +217,31 @@ class ConnectionService : Service() {
         val roundNetwork = defaultNetwork
         val leftOut = grant?.let { relayGate.leftOut(it, System.currentTimeMillis(), roundNetwork) }
         val relayRoute = grant?.takeIf { leftOut == null }?.let { Route.Relay(it.host) }
-        val routes: List<Route> = (if (relayOnly) emptyList() else pairing.addressOrder().map { Route.Direct(it) }) + listOfNotNull(relayRoute)
+        val directs = if (relayOnly) emptyList() else pairing.addressOrder()
+        // The phone's own hotspots, searched after the addresses (`hotspot-scan` D1, D2); none in relay-only mode.
+        val hotspots = if (relayOnly) emptyMap() else Hotspots.find(this).associateBy { Route.Hotspot(it.address, it.prefix) }
+        fun hotspotOf(address: String): Hotspot? = hotspots.values.firstOrNull { HotspotSearch.inSubnet(address, it.address, it.prefix) }
+        val routes: List<Route> = directs.map { Route.Direct(it) } + hotspots.keys + listOfNotNull(relayRoute)
         val network = Networks.current(this)
         connectedNetwork = defaultNetwork ?: getSystemService(ConnectivityManager::class.java).activeNetwork
-        StatusBoard.update { it.roundStarted(grant?.let { g -> Unreachability.RelayRow(g.host, leftOut = leftOut) }, relayOnly) }
+        connectedHotspot = null
+        val hotspotRows = hotspots.keys.map { route ->
+            Status.HotspotRow(
+                HotspotSearch.subnet(route.address, route.prefix),
+                route.prefix,
+                if (route.prefix < HotspotSearch.MIN_PREFIX) Status.HotspotState.TOO_WIDE else null,
+            )
+        }
+        StatusBoard.update { it.roundStarted(grant?.let { g -> Unreachability.RelayRow(g.host, leftOut = leftOut) }, relayOnly, hotspotRows) }
         if (grant != null && leftOut != null) log.write(Kind.RELAY_ASIDE, "host" to grant.host, "why" to leftOut.logName())
         refreshOngoing()
         val race = race(
             routes,
             open = { route ->
                 when (route) {
-                    is Route.Direct -> RemoteClient.open(route.address, pairing.port, pairing.fingerprint)
+                    // An address on a hotspot goes over that hotspot (`hotspot-scan` D4).
+                    is Route.Direct -> RemoteClient.open(route.address, pairing.port, pairing.fingerprint, socketFactory = hotspotOf(route.address)?.network?.socketFactory)
+                    is Route.Hotspot -> searchHotspot(hotspots.getValue(route), directs, pairing)
                     is Route.Relay -> RelayClient.open(grant!!, pairing.fingerprint, pairing.port)
                 }.let { if (it is RemoteClient.OpenResult.Open) Attempt.Opened(it) else Attempt.Failed(it) }
             },
@@ -234,10 +256,11 @@ class ConnectionService : Service() {
                         log.write(Kind.ATTEMPT, "route" to "relay", "host" to route.host)
                         if (alive()) StatusBoard.update { it.relayStarted() }
                     }
+                    is Route.Hotspot -> if (alive()) StatusBoard.update { it.hotspotStarted(HotspotSearch.subnet(route.address, route.prefix)) }
                 }
             },
             onOutcome = { route, result ->
-                identityInput(result)?.let(identity::record)
+                identityInput(route, result, onHotspot = route is Route.Direct && hotspotOf(route.address) != null)?.let(identity::record)
                 when (route) {
                     is Route.Direct -> {
                         val outcome = Unreachability.outcome(result)
@@ -258,6 +281,14 @@ class ConnectionService : Service() {
                         }
                         if (alive()) StatusBoard.update { it.relayFinished(outcome) }
                     }
+                    is Route.Hotspot -> {
+                        val state = if ((result as? RemoteClient.OpenResult.Searched)?.outcome == HotspotSearch.Outcome.TOO_WIDE) {
+                            Status.HotspotState.TOO_WIDE
+                        } else {
+                            Status.HotspotState.NONE_FOUND
+                        }
+                        if (alive()) StatusBoard.update { it.hotspotFinished(HotspotSearch.subnet(route.address, route.prefix), state) }
+                    }
                 }
             },
             delayBefore = ::delayBefore,
@@ -272,19 +303,22 @@ class ConnectionService : Service() {
         val connected = winner != null
         var leg: RelayLeg? = null
         if (winner == null) {
-            val report = Unreachability.report(routes, race, network, grant?.let { Unreachability.RelayRow(it.host, leftOut = leftOut) })
+            val report = Unreachability.report(routes, race, network, grant?.let { Unreachability.RelayRow(it.host, leftOut = leftOut) }) { hotspotOf(it) != null }
             log.write(Kind.ROUND, "network" to network.kind, "vpn" to network.vpn, "reason" to report.reason)
             StatusBoard.update { it.roundFailed(report) }
         } else {
             val (route, opened) = winner
             leg = opened.leg
-            val shown = when (route) {
-                is Route.Direct -> route.address
-                is Route.Relay -> route.host
+            val shown = winnerAddress(route, opened)
+            // Over a hotspot, the connection does not depend on the default network (`hotspot-scan` D5).
+            connectedHotspot = when (route) {
+                is Route.Hotspot -> hotspots[route]?.network
+                is Route.Direct -> hotspotOf(route.address)?.network
+                is Route.Relay -> null
             }
             StatusBoard.update { it.pinnedOpen(shown, if (route is Route.Relay) Status.Via.RELAY else Status.Via.DIRECT) }
             refreshOngoing()
-            val outcome = session(opened.connection, pairing, route)
+            val outcome = session(opened.connection, pairing, route, shown)
             closeInfo = outcome.first
             error = outcome.second ?: outcome.first.error
         }
@@ -359,16 +393,58 @@ class ConnectionService : Service() {
         }
     }
 
+    /**
+     * A search of [hotspot] for the paired desktop (`hotspot-scan` D3), [exclude] being the round's direct addresses.
+     * Logs one `HOTSPOT` entry however it ends — `cancelled` when the race ended it — and never a host's address but
+     * the one that opened.
+     */
+    private suspend fun searchHotspot(hotspot: Hotspot, exclude: List<String>, pairing: Pairing): RemoteClient.OpenResult {
+        val startedAt = System.currentTimeMillis()
+        fun elapsed() = System.currentTimeMillis() - startedAt
+        val hosts = when (val found = HotspotSearch.hosts(hotspot.address, hotspot.prefix, exclude)) {
+            HotspotSearch.Hosts.TooWide -> {
+                log.write(Kind.HOTSPOT, *HotspotSearch.logFields(hotspot.prefix, "too_wide", 0, 0, 0, elapsed()))
+                return RemoteClient.OpenResult.Searched(HotspotSearch.Outcome.TOO_WIDE)
+            }
+            is HotspotSearch.Hosts.Some -> found.hosts
+        }
+        val factory = hotspot.network.socketFactory
+        var ended = false
+        try {
+            val result = HotspotSearch.search(
+                hosts,
+                connect = { host -> HotspotSearch.connect(factory, host, pairing.port) },
+                open = { host ->
+                    when (val opened = RemoteClient.open(host, pairing.port, pairing.fingerprint, socketFactory = factory, openTimeoutMs = HotspotSearch.OPEN_TIMEOUT_MS)) {
+                        is RemoteClient.OpenResult.Open -> Attempt.Opened(opened.copy(address = host))
+                        else -> Attempt.Failed(opened)
+                    }
+                },
+                drop = { it.connection.cancel() },
+            )
+            ended = true
+            return when (result) {
+                is HotspotSearch.Result.Found -> {
+                    log.write(Kind.HOTSPOT, *HotspotSearch.logFields(hotspot.prefix, "found", result.tried, result.accepted, result.mismatch, elapsed()))
+                    log.write(Kind.ATTEMPT, "address" to result.host, "route" to "hotspot")
+                    result.value
+                }
+                is HotspotSearch.Result.NoneFound -> {
+                    log.write(Kind.HOTSPOT, *HotspotSearch.logFields(hotspot.prefix, "none", result.tried, result.accepted, result.mismatch, elapsed()))
+                    RemoteClient.OpenResult.Searched(HotspotSearch.Outcome.NONE_FOUND, result.tried, result.accepted, result.mismatch)
+                }
+            }
+        } finally {
+            if (!ended) log.write(Kind.HOTSPOT, *HotspotSearch.logFields(hotspot.prefix, "cancelled", hosts.size, null, null, elapsed()))
+        }
+    }
+
     /** A debuggable build with `files/relay-only` leaves the direct addresses out (`phone-relay` D8). */
     private fun relayOnly(): Boolean =
         (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0 && File(filesDir, "relay-only").exists()
 
     /** One authenticated connection, from `hello` to its end. Returns how it ended and `hello`'s error, if any. */
-    private suspend fun session(connection: RemoteConnection, pairing: Pairing, route: Route): Pair<CloseInfo, RemoteError?> {
-        val address = when (route) {
-            is Route.Direct -> route.address
-            is Route.Relay -> route.host
-        }
+    private suspend fun session(connection: RemoteConnection, pairing: Pairing, route: Route, address: String): Pair<CloseInfo, RemoteError?> {
         current = connection
         var attached = false
         try {
@@ -381,10 +457,16 @@ class ConnectionService : Service() {
                 }
                 return info to hello.error
             }
-            log.write(Kind.AUTHENTICATED, "address" to address, "route" to if (route is Route.Relay) "relay" else "direct")
+            val routeName = when (route) {
+                is Route.Direct -> "direct"
+                is Route.Hotspot -> "hotspot"
+                is Route.Relay -> "relay"
+            }
+            log.write(Kind.AUTHENTICATED, "address" to address, "route" to routeName)
             val listed = Frames.addresses(hello.result)
-            // Only a direct address becomes the one tried first (`phone-relay` D3).
-            storeAddresses(pairing.deviceId, "hello", listed) { if (route is Route.Direct) it.authenticated(address, listed) else it.withLatest(listed) }
+            // Only a direct address — one found on the hotspot too — becomes the one tried first (`phone-relay` D3,
+            // `hotspot-scan` D4).
+            storeAddresses(pairing.deviceId, "hello", listed) { if (route !is Route.Relay) it.authenticated(address, listed) else it.withLatest(listed) }
             storeRelay(pairing.deviceId, "hello", Frames.relay(hello.result))
             if (app.announcements.load().unsupported != null) app.announcements.update { it.copy(unsupported = null) }
 
@@ -555,14 +637,25 @@ class ConnectionService : Service() {
             defaultNetwork = network
             log.write(Kind.NETWORK, "event" to "available", "changed" to (previous != network))
             val connection = current
-            // A connection made on another network dies with it; reconnect now rather than wait for a ping.
-            if (connection != null && connectedNetwork != null && connectedNetwork != network) connection.cancel()
+            // A connection made on another network dies with it; reconnect now rather than wait for a ping. One over
+            // the phone's hotspot does not go through the default network (`hotspot-scan` D5).
+            if (connection != null && cancelsOnDefaultChange(connectedNetwork, connectedHotspot != null, network)) connection.cancel()
             kick.trySend(Unit)
         }
 
         override fun onLost(network: Network) {
             if (defaultNetwork == network) defaultNetwork = null
             log.write(Kind.NETWORK, "event" to "lost")
+        }
+    }
+
+    /** The phone's local networks (`hotspot-scan` D5): when the hotspot in use goes, so does its connection. */
+    private val localNetworkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onLost(network: Network) {
+            if (network != connectedHotspot) return
+            connectedHotspot = null
+            log.write(Kind.NETWORK, "event" to "hotspot_lost")
+            current?.cancel()
         }
     }
 
@@ -579,6 +672,11 @@ class ConnectionService : Service() {
         if (registered) return
         registered = true
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(networkCallback)
+        if (Build.VERSION.SDK_INT >= 35) {
+            val request = NetworkRequest.Builder().clearCapabilities().addCapability(NetworkCapabilities.NET_CAPABILITY_LOCAL_NETWORK).build()
+            runCatching { getSystemService(ConnectivityManager::class.java).registerNetworkCallback(request, localNetworkCallback) }
+                .onFailure { log.write(Kind.ERROR, "error" to it.logName(), "op" to "local_network_callback") }
+        }
         ContextCompat.registerReceiver(
             this,
             powerReceiver,
@@ -594,6 +692,7 @@ class ConnectionService : Service() {
         if (!registered) return
         registered = false
         runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networkCallback) }
+        if (Build.VERSION.SDK_INT >= 35) runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(localNetworkCallback) }
         runCatching { unregisterReceiver(powerReceiver) }
     }
 

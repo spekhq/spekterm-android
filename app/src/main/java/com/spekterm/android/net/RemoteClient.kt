@@ -4,6 +4,7 @@ import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
+import javax.net.SocketFactory
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -37,8 +38,11 @@ object RemoteClient {
     val base: OkHttpClient by lazy { OkHttpClient() }
 
     sealed interface OpenResult {
-        /** The desktop's pinned connection; [leg] is the team server's side when it goes through the relay. */
-        data class Open(val connection: RemoteConnection, val leg: RelayLeg? = null) : OpenResult
+        /**
+         * The desktop's pinned connection; [leg] is the team server's side when it goes through the relay; [address] is
+         * the host a hotspot search reached (`hotspot-scan` D3), `null` for every other route.
+         */
+        data class Open(val connection: RemoteConnection, val leg: RelayLeg? = null, val address: String? = null) : OpenResult
 
         /** A certificate was presented and it is not the pinned one. Nothing was sent. */
         data class PinMismatch(val refusedBy: String? = null) : OpenResult
@@ -48,23 +52,46 @@ object RemoteClient {
 
         /** The team server's relay did not lead to the desktop (`phone-relay` D4); never the desktop's own answer. */
         data class Relayed(val outcome: RelayOutcome) : OpenResult
+
+        /**
+         * A hotspot search that opened nothing (`hotspot-scan` D3 5): [outcome] is `NONE_FOUND` or `TOO_WIDE`, with how
+         * many hosts it [tried], how many [accepted] on the port and how many presented another certificate ([mismatch]).
+         */
+        data class Searched(val outcome: HotspotSearch.Outcome, val tried: Int = 0, val accepted: Int = 0, val mismatch: Int = 0) : OpenResult
     }
 
     fun url(address: String, port: Int): HttpUrl =
         HttpUrl.Builder().scheme("https").host(address).port(port).addPathSegment("v1").build()
 
-    fun clientFor(pin: Pin, base: OkHttpClient = this.base): OkHttpClient = base.newBuilder()
+    fun clientFor(
+        pin: Pin,
+        base: OkHttpClient = this.base,
+        socketFactory: SocketFactory? = null,
+        openTimeoutMs: Long = OPEN_TIMEOUT_MS,
+    ): OkHttpClient = base.newBuilder()
+        .apply { if (socketFactory != null) socketFactory(socketFactory) }
         .sslSocketFactory(pin.sslContext().socketFactory, pin.trustManager)
         .hostnameVerifier(pin.hostnameVerifier)
-        .connectTimeout(CONNECT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
-        .callTimeout(OPEN_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        .connectTimeout(minOf(CONNECT_TIMEOUT_MS, openTimeoutMs), TimeUnit.MILLISECONDS)
+        .callTimeout(openTimeoutMs, TimeUnit.MILLISECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
         .pingInterval(PING_INTERVAL_MS, TimeUnit.MILLISECONDS)
         .build()
 
-    suspend fun open(address: String, port: Int, fingerprint: String, base: OkHttpClient = this.base): OpenResult {
+    /**
+     * [socketFactory], when given, makes every socket of this open — a hotspot's network's (`hotspot-scan` D3, D4); the
+     * whole open is bounded by [openTimeoutMs].
+     */
+    suspend fun open(
+        address: String,
+        port: Int,
+        fingerprint: String,
+        base: OkHttpClient = this.base,
+        socketFactory: SocketFactory? = null,
+        openTimeoutMs: Long = OPEN_TIMEOUT_MS,
+    ): OpenResult {
         val pin = Pin(fingerprint)
-        val client = clientFor(pin, base)
+        val client = clientFor(pin, base, socketFactory, openTimeoutMs)
         val request = try {
             Request.Builder().url(url(address, port)).build()
         } catch (e: IllegalArgumentException) {

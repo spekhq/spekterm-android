@@ -27,8 +27,21 @@ data class Status(
     val relay: Unreachability.RelayRow? = null,
     /** A debuggable build told to leave the direct addresses out (`phone-relay` D8). */
     val relayOnly: Boolean = false,
+    /**
+     * The phone's hotspots in the round under way or the last failed one (`hotspot-scan` D6), in the order searched;
+     * cleared when a round connects.
+     */
+    val hotspots: List<HotspotRow> = emptyList(),
 ) {
     enum class State { STOPPED, CONNECTING, CONNECTED, WAITING }
+
+    enum class HotspotState { SEARCHING, NONE_FOUND, TOO_WIDE }
+
+    /** A hotspot of the round: its [subnet] (`10.100.21.0/24`), and [state], `null` until its search starts. */
+    data class HotspotRow(val subnet: String, val prefix: Int, val state: HotspotState? = null) {
+        /** Shown once searched, or from the round's start when too wide to search. */
+        val shown: Boolean get() = state != null
+    }
 
     enum class Via { DIRECT, RELAY }
 
@@ -36,8 +49,15 @@ data class Status(
 
     // The transitions of `scan-connect-zh` D6's lifecycle, pure so they are tested on the JVM.
 
-    fun roundStarted(relay: Unreachability.RelayRow? = null, relayOnly: Boolean = false): Status =
-        copy(state = State.CONNECTING, address = null, since = null, attempts = emptyMap(), throttled = false, relay = relay, relayOnly = relayOnly)
+    fun roundStarted(relay: Unreachability.RelayRow? = null, relayOnly: Boolean = false, hotspots: List<HotspotRow> = emptyList()): Status =
+        copy(
+            state = State.CONNECTING, address = null, since = null, attempts = emptyMap(), throttled = false, relay = relay, relayOnly = relayOnly,
+            hotspots = hotspots,
+        )
+
+    fun hotspotStarted(subnet: String): Status = copy(hotspots = hotspots.map { if (it.subnet == subnet && it.state == null) it.copy(state = HotspotState.SEARCHING) else it })
+
+    fun hotspotFinished(subnet: String, state: HotspotState): Status = copy(hotspots = hotspots.map { if (it.subnet == subnet) it.copy(state = state) else it })
 
     fun relayStarted(): Status = copy(relay = relay?.copy(started = true, result = null))
 
@@ -52,11 +72,14 @@ data class Status(
 
     /** A pinned handshake completed: whatever follows on that connection, the last failure no longer applies. */
     fun pinnedOpen(address: String, via: Via = Via.DIRECT): Status =
-        copy(state = State.CONNECTING, address = address, report = null, attempts = emptyMap(), via = via, relay = relay?.copy(started = false, result = null))
+        copy(
+            state = State.CONNECTING, address = address, report = null, attempts = emptyMap(), via = via, relay = relay?.copy(started = false, result = null),
+            hotspots = emptyList(),
+        )
 
     fun waiting(retryAt: Long, throttled: Boolean): Status = copy(state = State.WAITING, retryAt = retryAt, since = null, throttled = throttled)
 
-    fun paused(): Status = copy(report = null, attempts = emptyMap(), throttled = false)
+    fun paused(): Status = copy(report = null, attempts = emptyMap(), throttled = false, hotspots = emptyList())
 
     /** "Try now" is offered while waiting, unless throttled or paused (`desktop-connection`, D7). */
     fun canTryNow(paused: Boolean): Boolean = state == State.WAITING && !throttled && !paused
