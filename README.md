@@ -29,6 +29,10 @@ access turned on.
 - **Connecting**: the desktop's addresses are tried a quarter of a second apart, the first that answers winning.
   When none does, Settings says why — no network, an address refusing, off the desktop's network, or no answer —
   with each address's outcome, and "Try now" ends the wait.
+  When the phone shares its Wi-Fi hotspot and the system reports it as a local network (measured on Android 17), the
+  phone also looks for the desktop there — the hotspot's own subnet, on the paired port — accepting only the paired
+  desktop's certificate, so a desktop that joined the phone's hotspot is reached with no setup; the status screen lists
+  the hotspot with its outcome.
 - **Notifications** when an agent waits for you, asks for a choice, finishes a handoff, or an inbox item
   arrives — over the app's own held connection. Tapping one about a session opens its conversation.
 - **Sessions**: the desktop's sessions by folder, with each agent's state (waiting for you, working, asks for a

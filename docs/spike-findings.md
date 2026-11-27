@@ -178,6 +178,37 @@ Fixed since: spekterm 0.2.5 sends its current addresses in the `hello` and `pair
 event, and the app keeps that latest list beside the link's and tries it first (change
 `addresses-and-mid-turn-replies`; run recorded in `docs/conversation-findings.md`, "Against spekterm 0.2.5").
 
+## The phone's own hotspot (`hotspot-scan`)
+
+Measured on 2026-11-27 with a throwaway probe app (package `probe.hotspot`, `targetSdk` 36 like this app, only
+`INTERNET` and `ACCESS_NETWORK_STATE`), the maintainer's desktop on the Pixel 7's hotspot. The probe sent
+its log to a listener on the desktop once it had found a host (21:48–21:57); its earlier lines, the hotspot toggles and
+the `targetSdk` 37 run were read over adb.
+
+1. **An ordinary app sees the hotspot, with no extra permission.** `NetworkInterface.getNetworkInterfaces()` lists
+   `ap_br_wlan2` (up, `10.100.21.74/24`) beside the Wi-Fi station `wlan1` and the cellular `rmnet*`. The system also
+   reports it in `ConnectivityManager.getAllNetworks()` as a network of its own: transport Wi-Fi, `LOCAL_NETWORK`, no
+   `INTERNET`, link address `10.100.21.74/24` (and, on mobile data, a global IPv6 address from the carrier's prefix).
+   The other network without `INTERNET`, IMS on `rmnet2`, has no `LOCAL_NETWORK`.
+2. **Routing works with mobile data as the default network** (Wi-Fi off, 21:52–21:55) and with the home Wi-Fi as the
+   default. A TCP sweep of the /24 on port 47615, 64 at a time, 700 ms each, bound to the hotspot's network: 2.86–2.90 s
+   (every other host timed out), and in each of its 26 runs it found exactly the desktop at `10.100.21.213`. Unbound:
+   2.34–2.85 s (some hosts failing fast with "no route"); once (21:53:48) it also got a TCP accept from
+   `10.100.21.238`, which did not accept the TLS attempt's own connect 2 s later. TLS to the desktop: 9–50 ms; the leaf
+   certificate's SHA-256 matched the desktop's (`92:44:CC:…:0A:F0`, read with `openssl s_client` on the desktop).
+3. **The subnet did not change between hotspot sessions**: on at 21:47, Wi-Fi off and on (21:52–21:55), then the
+   hotspot off and on three times (on at 22:56:22, 22:56:47, 22:57:11): every time `10.100.21.74/24`; the desktop got
+   `10.100.21.213` the one time it joined.
+4. **"A hotspot is on" needs no privileged API**: the network with `LOCAL_NETWORK` and without `INTERNET` appeared
+   within 3 s of turning the hotspot on (interface up 21:47:17, address and network 21:47:20) and was gone after
+   turning it off. An interface that is up with a private IPv4 address and belongs to no network — the first idea —
+   does not find it on this phone, because the hotspot belongs to a network.
+
+Outside the change: the probe built with `targetSdk` 37 timed out connecting to the desktop on the home LAN
+(`192.168.0.199:47615` from `192.168.0.143`, 22:58:02), where the `targetSdk` 36 build connected in 63 ms (22:58:21)
+and the phone's shell reached it too — Android 17's local network protection (`ACCESS_LOCAL_NETWORK`). Raising this
+app's `targetSdk` to 37 needs that permission for every LAN address.
+
 ## Unverified
 
 - Whether Google Play accepts `specialUse` for this use — only the first upload can tell.
@@ -190,6 +221,9 @@ event, and the app keeps that latest list beside the link's and tries it first (
 - Android's notification update rate limit and per-app cap (about 5 per second, about 50) — from memory of
   `NotificationManagerService`, not checked; the app coalesces replays regardless.
 - Behavior on API levels other than the Pixel 7's — only one phone is tested.
+- The hotspot search (`hotspot-scan`) on Android 15 and 16: whether they report the hotspot as a local network (it
+  depends on the tethering module); after the phone restarts, whether the hotspot's subnet stays; whether binding to
+  the hotspot's network keeps the search off a VPN with an exit node.
 - Backoff waits run on a monotonic clock that stops while the CPU sleeps, so in Doze a wait can stretch past its
   nominal length; "reconnects within one backoff cap" is a property of an awake phone. How long reconnections take
   overnight is not measured.

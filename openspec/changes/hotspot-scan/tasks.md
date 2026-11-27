@@ -30,4 +30,4 @@
 
 ## 6. Docs
 
-- [ ] 6.1 README, Connecting paragraph: when the phone shares its Wi-Fi hotspot and the system reports it as a local network (measured on Android 17), it also looks for the desktop there, accepting only the paired desktop's certificate; the status screen lists the hotspot with its outcome
+- [x] 6.1 README, Connecting paragraph: when the phone shares its Wi-Fi hotspot and the system reports it as a local network (measured on Android 17), it also looks for the desktop there, accepting only the paired desktop's certificate; the status screen lists the hotspot with its outcome
