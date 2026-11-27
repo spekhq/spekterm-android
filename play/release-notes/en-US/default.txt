@@ -1,2 +1,2 @@
-- Quick replies: a row of sentences above the reply field sends one to the agent with a tap, leaving what you typed and attached in the field. It starts with "Can this session be closed now?", "Is there any risk, or anything I need to decide?" and "Is there anything left to do in this session?".
-- Edit, reorder, add or remove them in Settings → Quick replies. The list is kept on the phone; the desktop keeps its own.
+- "Idle · running in background": an agent that finished its turn but still runs a shell or a subagent in the background now says so on its row, under its conversation's title and in the reply bar, with a dot of its own, as on the desktop.
+- The summary at the top of the session list counts these sessions on their own; tap it to see only them.
