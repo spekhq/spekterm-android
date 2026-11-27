@@ -204,6 +204,27 @@ the `targetSdk` 37 run were read over adb.
    turning it off. An interface that is up with a private IPv4 address and belongs to no network — the first idea —
    does not find it on this phone, because the hotspot belongs to a network.
 
+**The app on the phone (task 5.2, 2026-11-28 01:22–01:38, Taipei).** The debug build paired with the dev desktop
+(port 47616, no relay grant), the phone's Tailscale off, its Wi-Fi hotspot on:
+
+- (a) The dev desktop stopped, still on the home Wi-Fi: every round tried the eight addresses, then searched the
+  hotspot — `hotspot prefix=24 hosts=253 accepted=0 mismatch=0 outcome=none`, 2.94 s and 2.98 s — and the status screen
+  listed "這支手機的熱點 · 10.100.21.0/24" after the addresses, "搜尋中" during the search and "沒找到桌機" after it.
+- (b) The desktop joined the hotspot (`10.100.21.213`) and the dev desktop started: it listened at 01:27:54 and the
+  phone authenticated at 01:27:56 — `hotspot … hosts=193 accepted=1 mismatch=0 outcome=found ms=2533`, then
+  `authenticated address=10.100.21.213 route=hotspot`; the desktop's `hello` list was stored (3 addresses). The status
+  screen said 「自 01:27 起透過 10.100.21.213 連線」. The phone's default network was the home Wi-Fi here (the phone
+  kept Wi-Fi on so adb stayed reachable); routing with mobile data as the default was measured above.
+- (c) The phone's Wi-Fi turned off for 90 s and on again: two default-network changes in the log, no disconnection;
+  the desktop saw one and the same connection (`10.100.21.74:43456`) throughout.
+- (d) Paused and resumed: the next round tried `10.100.21.213` first and authenticated over the hotspot in 0.1 s
+  (`route=direct`, from `10.100.21.74`); Wi-Fi off for 60 s and on again: the same connection throughout.
+- (e) The hotspot turned off (01:34:14): the connection ended 5 s later (`disconnected failure=SocketException`), and
+  the next rounds showed no hotspot row. But no `network event=hotspot_lost` was logged: the callback for local
+  networks did not report the hotspot lost, so the connection ended by its socket failing, not by the callback. A
+  build that logs every local-network callback event (`local_available`, `local_lost`) is installed for the next run.
+- (f) Not run: the dev desktop has no team server grant.
+
 Outside the change: the probe built with `targetSdk` 37 timed out connecting to the desktop on the home LAN
 (`192.168.0.199:47615` from `192.168.0.143`, 22:58:02), where the `targetSdk` 36 build connected in 63 ms (22:58:21)
 and the phone's shell reached it too — Android 17's local network protection (`ACCESS_LOCAL_NETWORK`). Raising this

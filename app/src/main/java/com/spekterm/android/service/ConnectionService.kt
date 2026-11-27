@@ -651,7 +651,12 @@ class ConnectionService : Service() {
 
     /** The phone's local networks (`hotspot-scan` D5): when the hotspot in use goes, so does its connection. */
     private val localNetworkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            log.write(Kind.NETWORK, "event" to "local_available")
+        }
+
         override fun onLost(network: Network) {
+            log.write(Kind.NETWORK, "event" to "local_lost", "inUse" to (network == connectedHotspot))
             if (network != connectedHotspot) return
             connectedHotspot = null
             log.write(Kind.NETWORK, "event" to "hotspot_lost")
