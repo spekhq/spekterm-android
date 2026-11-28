@@ -121,8 +121,8 @@ replace the link's addresses or the desktop's latest list; the address it found 
 direct address.
 
 A direct address inside such a network's subnet SHALL be tried over that network too. A connection over such a
-network SHALL NOT be closed because the phone's default network changed, and SHALL be closed as soon as the system
-reports that network lost.
+network SHALL NOT be closed because the phone's default network changed, and SHALL end within a few seconds once that
+network is gone.
 
 For each such network of a round, the status screen SHALL show, after the direct addresses, the phone's hotspot
 with its subnet and its outcome: being searched (once its search started), no desktop found, or too large to search; when the search connected,

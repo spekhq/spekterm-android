@@ -220,9 +220,19 @@ the `targetSdk` 37 run were read over adb.
 - (d) Paused and resumed: the next round tried `10.100.21.213` first and authenticated over the hotspot in 0.1 s
   (`route=direct`, from `10.100.21.74`); Wi-Fi off for 60 s and on again: the same connection throughout.
 - (e) The hotspot turned off (01:34:14): the connection ended 5 s later (`disconnected failure=SocketException`), and
-  the next rounds showed no hotspot row. But no `network event=hotspot_lost` was logged: the callback for local
-  networks did not report the hotspot lost, so the connection ended by its socket failing, not by the callback. A
-  build that logs every local-network callback event (`local_available`, `local_lost`) is installed for the next run.
+  the next rounds showed no hotspot row. Again on 2026-11-28 (off at 10:21:40): ended at 10:21:46, and the phone
+  reconnected over the home Wi-Fi at 10:22:04. The connection ends by its socket, bound to the hotspot's network,
+  failing: a network callback for local networks never reports the hotspot to an app. A probe on 2026-11-28 registered
+  five requests — `LOCAL_NETWORK`; `LOCAL_NETWORK` with Wi-Fi transport; the default request without `INTERNET` and
+  with `LOCAL_NETWORK`; Wi-Fi transport only; no capability at all — while the hotspot was up and listed by
+  `getAllNetworks()` (net 141, `ap_br_wlan2`): none reported it, the last two reported the other networks. The app's
+  callback was removed (design D5).
+- (b′) First discovery with mobile data as the default network (2026-11-28): the app connected over the home Wi-Fi, the
+  hotspot on; the phone's Wi-Fi turned off at 10:17:01 (`disconnected failure=SocketException` — a connection through
+  the default network, cut by the change, as designed); two rounds on `network=MOBILE` searched the hotspot and found
+  nothing (2.90 s, 3.00 s; reason "off the desktop's network"); the desktop joined the hotspot at about 10:17:20 and the
+  next round found it — `hotspot … hosts=193 accepted=1 outcome=found ms=2441`, `authenticated address=10.100.21.213
+  route=hotspot` at 10:17:26. The phone's Wi-Fi back at 10:21:05: the connection stayed.
 - (f) Not run: the dev desktop has no team server grant.
 
 Outside the change: the probe built with `targetSdk` 37 timed out connecting to the desktop on the home LAN

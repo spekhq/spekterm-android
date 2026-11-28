@@ -168,8 +168,13 @@ it, and the measured subnet is stable across hotspot sessions.
 A connection opened bound to a hotspot network (D3, D4) is marked so: the default-network callback does not cancel it
 (the hotspot's network has no internet and is never the default, so comparing it with the new default would always
 cancel). The rule is a pure function — given the connection's network or none, whether it is a hotspot's, and the new
-default — JVM-tested. When that hotspot network is lost (a callback registered for local networks), the connection is
-cancelled at once rather than left to the pings (30–60 s), and the log gets `NETWORK event=hotspot_lost`.
+default — JVM-tested. When the hotspot goes off, the connection's socket, bound to its network, fails within seconds
+(5 s on the Pixel 7, task 5.2), which ends the connection like any failure.
+
+*Tried and dropped:* a network callback for local networks, to cancel the connection the moment the hotspot is lost.
+On the Pixel 7 (Android 17) no request an app can make — `LOCAL_NETWORK` with or without Wi-Fi transport, the default
+request without `INTERNET`, Wi-Fi transport only, or no capability at all — ever reported the hotspot's network, though
+`getAllNetworks()` lists it (2026-11-28); the last two requests reported the other networks.
 
 ### D6. Status screen and log
 

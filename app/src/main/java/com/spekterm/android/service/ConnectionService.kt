@@ -41,8 +41,6 @@ import com.spekterm.android.net.Hotspot
 import com.spekterm.android.net.HotspotSearch
 import com.spekterm.android.net.Hotspots
 import com.spekterm.android.net.winnerAddress
-import android.net.NetworkCapabilities
-import android.net.NetworkRequest
 import android.content.pm.ApplicationInfo
 import java.io.File
 import com.spekterm.android.store.Pairing
@@ -649,21 +647,6 @@ class ConnectionService : Service() {
         }
     }
 
-    /** The phone's local networks (`hotspot-scan` D5): when the hotspot in use goes, so does its connection. */
-    private val localNetworkCallback = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) {
-            log.write(Kind.NETWORK, "event" to "local_available")
-        }
-
-        override fun onLost(network: Network) {
-            log.write(Kind.NETWORK, "event" to "local_lost", "inUse" to (network == connectedHotspot))
-            if (network != connectedHotspot) return
-            connectedHotspot = null
-            log.write(Kind.NETWORK, "event" to "hotspot_lost")
-            current?.cancel()
-        }
-    }
-
     private val powerReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
@@ -677,11 +660,6 @@ class ConnectionService : Service() {
         if (registered) return
         registered = true
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(networkCallback)
-        if (Build.VERSION.SDK_INT >= 35) {
-            val request = NetworkRequest.Builder().clearCapabilities().addCapability(NetworkCapabilities.NET_CAPABILITY_LOCAL_NETWORK).build()
-            runCatching { getSystemService(ConnectivityManager::class.java).registerNetworkCallback(request, localNetworkCallback) }
-                .onFailure { log.write(Kind.ERROR, "error" to it.logName(), "op" to "local_network_callback") }
-        }
         ContextCompat.registerReceiver(
             this,
             powerReceiver,
@@ -697,7 +675,6 @@ class ConnectionService : Service() {
         if (!registered) return
         registered = false
         runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networkCallback) }
-        if (Build.VERSION.SDK_INT >= 35) runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(localNetworkCallback) }
         runCatching { unregisterReceiver(powerReceiver) }
     }
 
