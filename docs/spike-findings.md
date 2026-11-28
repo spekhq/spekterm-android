@@ -233,7 +233,12 @@ the `targetSdk` 37 run were read over adb.
   nothing (2.90 s, 3.00 s; reason "off the desktop's network"); the desktop joined the hotspot at about 10:17:20 and the
   next round found it — `hotspot … hosts=193 accepted=1 outcome=found ms=2441`, `authenticated address=10.100.21.213
   route=hotspot` at 10:17:26. The phone's Wi-Fi back at 10:21:05: the connection stayed.
-- (f) Not run: the dev desktop has no team server grant.
+- (f) Not run. The team's server did not answer TLS on 2026-11-27 or 2026-11-28. A local spekterm-server with
+  relaying on, the dev desktop joined to it, gave the phone a grant (2026-11-28), but with a single computer the case
+  cannot be made: the team server runs on the desktop, whose remote access listens on every address, so wherever the
+  phone can reach the team server it can reach the desktop directly too — the stored addresses never all fail while
+  the relay works. It needs the team's own server (or one on another machine) and the desktop's hotspot address
+  changing (another DHCP lease). The timing — the relay 3 s after the search — is covered by `AddressRaceTest`.
 
 Outside the change: the probe built with `targetSdk` 37 timed out connecting to the desktop on the home LAN
 (`192.168.0.199:47615` from `192.168.0.143`, 22:58:02), where the `targetSdk` 36 build connected in 63 ms (22:58:21)
