@@ -233,12 +233,26 @@ the `targetSdk` 37 run were read over adb.
   nothing (2.90 s, 3.00 s; reason "off the desktop's network"); the desktop joined the hotspot at about 10:17:20 and the
   next round found it — `hotspot … hosts=193 accepted=1 outcome=found ms=2441`, `authenticated address=10.100.21.213
   route=hotspot` at 10:17:26. The phone's Wi-Fi back at 10:21:05: the connection stayed.
-- (f) Not run. The team's server did not answer TLS on 2026-11-27 or 2026-11-28. A local spekterm-server with
-  relaying on, the dev desktop joined to it, gave the phone a grant (2026-11-28), but with a single computer the case
-  cannot be made: the team server runs on the desktop, whose remote access listens on every address, so wherever the
-  phone can reach the team server it can reach the desktop directly too — the stored addresses never all fail while
-  the relay works. It needs the team's own server (or one on another machine) and the desktop's hotspot address
-  changing (another DHCP lease). The timing — the relay 3 s after the search — is covered by `AddressRaceTest`.
+- (f) Run on 2026-11-30 against a second team server: spekterm-server 0.5.0 on a cloud host
+  (`wss://<server-ip>:8443`, pinned, relaying on; standalone, to become the team server's secondary later), the dev
+  desktop joined to a test team there, relay on, every paired phone holding a grant (three stale emulator pairings
+  removed for the 16-grant limit, then restored). The dev desktop ran from a spekterm tree with another session's
+  uncommitted changes. The phone on the office Wi-Fi and its hotspot on; the laptop on the hotspot.
+  - The phone, paused since 11-28, resumed: none of its addresses answered and the hotspot search found the laptop
+    at `10.146.39.213` (2.38 s); `hello` replaced its grant with the new server's (`relay_grant … host=<server-ip>`).
+  - The case itself: the laptop took a random MAC on the hotspot (07:15:02 UTC) and got `10.146.39.94`, unknown to the
+    phone. When the old connection timed out (07:15:42), the round tried the nine stored addresses (none answered),
+    started the search 0.25 s after the last one, and it found `10.146.39.94` in 0.92 s: `authenticated
+    address=10.146.39.94 route=hotspot` at 07:15:45.8. The relay, due 3 s after the search started, never started.
+  - Control, to show the relay worked: the laptop back on the office Wi-Fi (07:16:03). The next round's search found
+    nothing (2.89 s), the relay started at once and authenticated through the team server 3.7 s later
+    (07:16:55.6); the status screen said 「自 15:16 起經團隊伺服器（<server-ip>）連線」.
+  - Before that (2026-11-27/28) it could not run: the team's server did not answer TLS, and a server on the desktop
+    itself cannot stand in, because wherever the phone reaches it, it reaches the desktop directly too.
+- **The hotspot's subnet changes when the phone restarts**: after a restart at 06:32 on 2026-11-30 the hotspot was
+  `10.146.39.137/24` (before: `10.100.21.74/24` in every session since 11-27). The laptop's lease kept its host part
+  (`.213`). A remembered hotspot address is therefore only good until the phone restarts; the search covers it, as
+  the first run above shows.
 
 Outside the change: the probe built with `targetSdk` 37 timed out connecting to the desktop on the home LAN
 (`192.168.0.199:47615` from `192.168.0.143`, 22:58:02), where the `targetSdk` 36 build connected in 63 ms (22:58:21)
@@ -258,7 +272,7 @@ app's `targetSdk` to 37 needs that permission for every LAN address.
   `NotificationManagerService`, not checked; the app coalesces replays regardless.
 - Behavior on API levels other than the Pixel 7's — only one phone is tested.
 - The hotspot search (`hotspot-scan`) on Android 15 and 16: whether they report the hotspot as a local network (it
-  depends on the tethering module); after the phone restarts, whether the hotspot's subnet stays; whether binding to
+  depends on the tethering module); whether binding to
   the hotspot's network keeps the search off a VPN with an exit node.
 - Backoff waits run on a monotonic clock that stops while the CPU sleeps, so in Doze a wait can stretch past its
   nominal length; "reconnects within one backoff cap" is a property of an awake phone. How long reconnections take
