@@ -134,3 +134,20 @@ squeezed the server's name into three lines; the reason now goes under the name 
 
 Seen in the desktop side: nothing wrong. It held both links, gave both grants, kept listing the secondary's grant while
 that server answered `RELAY_DISABLED`, and replaced the primary's deleted grant on its own.
+
+### 7.3 On the Pixel 7, one team server (task 5.3)
+
+Setup: one spekterm-server on this computer (`RELAY=on`, port 8443, self-signed, `PUBLIC_URL` its LAN address); the dev
+desktop from source joined to it, relay on (its pairings and team membership put aside for the run); the Pixel 7
+(Android 17) on the same Wi-Fi, its debug build re-paired with the dev desktop through the pairing link (its previous
+pairing file saved first).
+
+| Case | Outcome |
+|---|---|
+| (a) The build from before this change (0.10.0, installed 2026-11-28), `relay-only` set | `relay_grant source=hello change=stored host=192.168.50.22` on pairing; after a restart, `attempt route=relay` → `authenticated route=relay` |
+| (b) This change's build installed over it (`adb install -r`) | its first round, before any `hello`: `attempt route=relay host=192.168.50.22 server=0` → `authenticated route=relay` 0.27 s later — the stored single grant carried over the update on a real phone; the `hello` answer listed the same grant, so nothing was logged as changed |
+| (c) `relay-only` removed | `attempt address=192.168.50.22` → `authenticated route=direct` 0.35 s after the round started; no relay attempt |
+
+Between (a)'s pairing and its relayed connection, for about two minutes (07:42–07:44 UTC) neither the desktop nor the
+team server on this computer answered the phone at all (direct addresses and the relay timed out alike); the old build
+backed off and reconnected when they answered again. The cause is outside the app and was not found.
