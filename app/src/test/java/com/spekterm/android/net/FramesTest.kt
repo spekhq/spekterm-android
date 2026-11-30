@@ -453,4 +453,49 @@ class FramesTest {
         assertNull(relayOf("""{"url":"wss://h","grant":"g"}"""))
         assertNull(relayOf("""{"url":"wss://h","grant":1,"secret":"s"}"""))
     }
+
+    private fun relaysOf(json: String) = Frames.relays(parse(json))
+
+    private fun g(url: String, id: String = "g") = """{"url":"$url","grant":"$id","secret":"s"}"""
+
+    @Test
+    fun readsTheListOfGrantsInOrder() {
+        val list = relaysOf("""{"protocol":1,"relays":[${g("wss://primary.example", "p")},${g("wss://second.example:8443", "s")}],"relay":${g("wss://primary.example", "p")}}""")
+        assertEquals(listOf("wss://primary.example", "wss://second.example:8443"), list.map { it.url })
+        assertEquals(listOf("p", "s"), list.map { it.grant })
+    }
+
+    @Test
+    fun withoutAListTheSingleGrantIsUsed() {
+        assertEquals(listOf("wss://team.example"), relaysOf("""{"protocol":1,"relay":${g("wss://team.example")}}""").map { it.url })
+        assertEquals(emptyList<Any>(), relaysOf("""{"protocol":1}"""))
+        // `relays` that is not an array counts as absent.
+        assertEquals(listOf("wss://team.example"), relaysOf("""{"protocol":1,"relays":null,"relay":${g("wss://team.example")}}""").map { it.url })
+        assertEquals(listOf("wss://team.example"), relaysOf("""{"protocol":1,"relays":{"x":1},"relay":${g("wss://team.example")}}""").map { it.url })
+        // A relay.changed payload with a null relay and no list.
+        assertEquals(emptyList<Any>(), relaysOf("""{"relay":null}"""))
+    }
+
+    @Test
+    fun anEmptyListIgnoresAStaleSingleGrant() {
+        assertEquals(emptyList<Any>(), relaysOf("""{"relay":${g("wss://team.example")},"relays":[]}"""))
+    }
+
+    @Test
+    fun anUnusableGrantInTheListIsLeftOutAlone() {
+        val list = relaysOf("""{"relays":[${g("wss://h/relay")},"x",null,${g("wss://ok.example")},{"url":"wss://h2","grant":"","secret":"s"}]}""")
+        assertEquals(listOf("wss://ok.example"), list.map { it.url })
+    }
+
+    @Test
+    fun aServerListedAgainIsLeftOut() {
+        val list = relaysOf("""{"relays":[${g("wss://h", "a")},${g("wss://h:443", "b")},${g("wss://h:8443", "c")},${g("wss://h", "d")}]}""")
+        assertEquals(listOf("a", "c"), list.map { it.grant })
+    }
+
+    @Test
+    fun atMostNineGrantsAreKept() {
+        val ten = (1..10).joinToString(",") { g("wss://s$it.example", "g$it") }
+        assertEquals((1..9).map { "g$it" }, relaysOf("""{"relays":[$ten]}""").map { it.grant })
+    }
 }

@@ -138,4 +138,64 @@ class RelayGateTest {
         assertNull(identityInput(direct, RemoteClient.OpenResult.PinMismatch("trust"), onHotspot = true))
         assertEquals(IdentityTracker.Outcome.MISMATCH, identityInput(Route.Direct("192.168.0.199"), RemoteClient.OpenResult.PinMismatch("trust"), onHotspot = false))
     }
+
+    // `relay-failover` D5: the gate per grant.
+
+    private val second = RelayGrant("wss://second.example", null, "g2", "s2")
+
+    @Test
+    fun oneTeamServerSetAsideLeavesTheOtherUsable() {
+        val gate = RelayGate()
+        gate.apply(RelayAction.SetAside(AsideReason.RELAY_OFF), grant, "wifi")
+        assertEquals(RelayGate.LeftOut.Aside(AsideReason.RELAY_OFF), gate.leftOut(grant, now, "wifi"))
+        assertTrue(gate.usable(second, now, "wifi"))
+        gate.apply(RelayAction.NotBefore(now + 60_000), second, "wifi")
+        assertEquals(RelayGate.LeftOut.Until(now + 60_000), gate.leftOut(second, now, "wifi"))
+        assertEquals(RelayGate.LeftOut.Aside(AsideReason.RELAY_OFF), gate.leftOut(grant, now, "wifi"))
+    }
+
+    @Test
+    fun aChangedCertificateOnOneLeavesTheOtherOnTheSameNetwork() {
+        val gate = RelayGate()
+        gate.apply(RelayAction.OffOnThisNetwork, grant, "hotel-wifi")
+        assertEquals(RelayGate.LeftOut.ThisNetwork, gate.leftOut(grant, now, "hotel-wifi"))
+        assertNull(gate.leftOut(second, now, "hotel-wifi"))
+    }
+
+    @Test
+    fun aReplacedGrantStartsAfresh() {
+        val gate = RelayGate()
+        gate.apply(RelayAction.SetAside(AsideReason.FAULT), grant, "wifi")
+        assertTrue(gate.usable(grant.copy(grant = "g-new"), now, "wifi"))
+    }
+
+    @Test
+    fun aGrantGivenBackAfterRetainStartsAfresh() {
+        val gate = RelayGate()
+        gate.apply(RelayAction.SetAside(AsideReason.RELAY_OFF), grant, "wifi")
+        gate.apply(RelayAction.SetAside(AsideReason.FAULT), second, "wifi")
+        gate.retain(listOf(second))
+        assertTrue(gate.usable(grant, now, "wifi"))
+        assertEquals(RelayGate.LeftOut.Aside(AsideReason.FAULT), gate.leftOut(second, now, "wifi"))
+    }
+
+    // `relay-failover` D7: what the log says when the list changes.
+
+    @Test
+    fun grantChangesMatchByServer() {
+        val primary = RelayGrant("wss://primary.example", null, "p", "s")
+        assertEquals(
+            listOf(GrantChange(GrantChange.Change.STORED, "primary.example", 0), GrantChange(GrantChange.Change.STORED, "second.example", 1)),
+            grantChanges(emptyList(), listOf(primary, second)),
+        )
+        assertEquals(
+            listOf(GrantChange(GrantChange.Change.REPLACED, "second.example", 1)),
+            grantChanges(listOf(primary, second), listOf(primary, second.copy(grant = "g3"))),
+        )
+        assertEquals(
+            listOf(GrantChange(GrantChange.Change.DISCARDED, "primary.example", 0)),
+            grantChanges(listOf(primary, second), listOf(second)),
+        )
+        assertEquals(emptyList<GrantChange>(), grantChanges(listOf(primary, second), listOf(primary.copy(), second.copy())))
+    }
 }

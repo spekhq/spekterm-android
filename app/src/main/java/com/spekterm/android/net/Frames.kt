@@ -240,8 +240,24 @@ object Frames {
      * `null` — absent, `null`, not an object, or any part the app cannot use alike, since the phone can do nothing
      * with half a grant. The URL becomes `wss://host[:port]`.
      */
-    fun relay(element: JsonElement?): RelayGrant? {
-        val relay = (element as? JsonObject)?.get("relay") as? JsonObject ?: return null
+    fun relay(element: JsonElement?): RelayGrant? = grant((element as? JsonObject)?.get("relay"))
+
+    /** At most this many grants are kept: one primary and eight secondaries (spekterm-server protocol section 14). */
+    const val MAX_RELAYS = 9
+
+    /**
+     * The grants of a `hello` answer or a `relay.changed` event (`relay-failover` D2): its `relays` when that is an
+     * array — usable entries in order, an unusable one left out alone, a server listed again left out, at most
+     * [MAX_RELAYS] — and `relay` ignored; otherwise (an older desktop) `relay` as a list of one, or none.
+     */
+    fun relays(element: JsonElement?): List<RelayGrant> {
+        val list = (element as? JsonObject)?.get("relays") as? JsonArray ?: return listOfNotNull(relay(element))
+        val seen = HashSet<String>()
+        return list.mapNotNull(::grant).filter { seen.add(it.server) }.take(MAX_RELAYS)
+    }
+
+    private fun grant(element: JsonElement?): RelayGrant? {
+        val relay = element as? JsonObject ?: return null
         fun string(key: String): String? = (relay[key] as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.content
         val url = relayUrl(string("url") ?: return null) ?: return null
         val fp = when (val value = relay["fp"]) {

@@ -23,8 +23,8 @@ data class Status(
     val throttled: Boolean = false,
     /** Which way the connection in use goes (`phone-relay` D6); [address] is then the team server's host. */
     val via: Via = Via.DIRECT,
-    /** The relay in the round under way or the last one, while the phone holds a grant; `null` without one. */
-    val relay: Unreachability.RelayRow? = null,
+    /** Each team server in the round under way or the last one, one per grant held, in order (`relay-failover` D6). */
+    val relays: List<Unreachability.RelayRow> = emptyList(),
     /** A debuggable build told to leave the direct addresses out (`phone-relay` D8). */
     val relayOnly: Boolean = false,
     /**
@@ -49,9 +49,9 @@ data class Status(
 
     // The transitions of `scan-connect-zh` D6's lifecycle, pure so they are tested on the JVM.
 
-    fun roundStarted(relay: Unreachability.RelayRow? = null, relayOnly: Boolean = false, hotspots: List<HotspotRow> = emptyList()): Status =
+    fun roundStarted(relays: List<Unreachability.RelayRow> = emptyList(), relayOnly: Boolean = false, hotspots: List<HotspotRow> = emptyList()): Status =
         copy(
-            state = State.CONNECTING, address = null, since = null, attempts = emptyMap(), throttled = false, relay = relay, relayOnly = relayOnly,
+            state = State.CONNECTING, address = null, since = null, attempts = emptyMap(), throttled = false, relays = relays, relayOnly = relayOnly,
             hotspots = hotspots,
         )
 
@@ -59,21 +59,22 @@ data class Status(
 
     fun hotspotFinished(subnet: String, state: HotspotState): Status = copy(hotspots = hotspots.map { if (it.subnet == subnet) it.copy(state = state) else it })
 
-    fun relayStarted(): Status = copy(relay = relay?.copy(started = true, result = null))
+    fun relayStarted(url: String): Status = copy(relays = relays.map { if (it.url == url) it.copy(started = true, result = null) else it })
 
-    fun relayFinished(result: Unreachability.RelayResult): Status = copy(relay = relay?.copy(started = true, result = result))
+    fun relayFinished(url: String, result: Unreachability.RelayResult): Status =
+        copy(relays = relays.map { if (it.url == url) it.copy(started = true, result = result) else it })
 
     fun attemptStarted(address: String): Status = copy(attempts = attempts + (address to null))
 
     fun attemptFinished(address: String, outcome: Unreachability.Outcome): Status = copy(attempts = attempts + (address to outcome))
 
     /** No address connected: the round's own evidence replaces "remote access is off" (4005). */
-    fun roundFailed(report: Unreachability.Report): Status = copy(report = report, remoteOff = false, attempts = emptyMap(), relay = report.relay)
+    fun roundFailed(report: Unreachability.Report): Status = copy(report = report, remoteOff = false, attempts = emptyMap(), relays = report.relays)
 
     /** A pinned handshake completed: whatever follows on that connection, the last failure no longer applies. */
     fun pinnedOpen(address: String, via: Via = Via.DIRECT): Status =
         copy(
-            state = State.CONNECTING, address = address, report = null, attempts = emptyMap(), via = via, relay = relay?.copy(started = false, result = null),
+            state = State.CONNECTING, address = address, report = null, attempts = emptyMap(), via = via, relays = relays.map { it.copy(started = false, result = null) },
             hotspots = emptyList(),
         )
 

@@ -33,6 +33,7 @@ import com.spekterm.android.net.WatchAnswer
 import com.spekterm.android.net.race
 import com.spekterm.android.net.Attempt
 import com.spekterm.android.net.RelayClient
+import com.spekterm.android.net.RelayHold
 import com.spekterm.android.net.RelayLeg
 import com.spekterm.android.net.RelayOutcome
 import com.spekterm.android.net.Route
@@ -211,15 +212,21 @@ class ConnectionService : Service() {
         var error: RemoteError? = null
         if (!alive()) return false
         val relayOnly = relayOnly()
-        val grant = pairing.relay
         val roundNetwork = defaultNetwork
-        val leftOut = grant?.let { relayGate.leftOut(it, System.currentTimeMillis(), roundNetwork) }
-        val relayRoute = grant?.takeIf { leftOut == null }?.let { Route.Relay(it.host) }
+        // One team server per grant, in the desktop's order, those the gate leaves out kept as rows (`relay-failover` D3).
+        val grants = pairing.relays
+        val names = RelayGrant.displayNames(grants)
+        val grantOf = grants.associateBy { it.url }
+        fun server(url: String) = grants.indexOfFirst { it.url == url }
+        val roundStart = System.currentTimeMillis()
+        val relayRows = grants.map { Unreachability.RelayRow(it.url, names.getValue(it.url), leftOut = relayGate.leftOut(it, roundStart, roundNetwork)) }
+        val relayRoutes = relayRows.filter { it.leftOut == null }.map { Route.Relay(it.url, it.host) }
+        val relayHold = RelayHold()
         val directs = if (relayOnly) emptyList() else pairing.addressOrder()
         // The phone's own hotspots, searched after the addresses (`hotspot-scan` D1, D2); none in relay-only mode.
         val hotspots = if (relayOnly) emptyMap() else Hotspots.find(this).associateBy { Route.Hotspot(it.address, it.prefix) }
         fun hotspotOf(address: String): Hotspot? = hotspots.values.firstOrNull { HotspotSearch.inSubnet(address, it.address, it.prefix) }
-        val routes: List<Route> = directs.map { Route.Direct(it) } + hotspots.keys + listOfNotNull(relayRoute)
+        val routes: List<Route> = directs.map { Route.Direct(it) } + hotspots.keys + relayRoutes
         val network = Networks.current(this)
         connectedNetwork = defaultNetwork ?: getSystemService(ConnectivityManager::class.java).activeNetwork
         connectedHotspot = null
@@ -230,8 +237,8 @@ class ConnectionService : Service() {
                 if (route.prefix < HotspotSearch.MIN_PREFIX) Status.HotspotState.TOO_WIDE else null,
             )
         }
-        StatusBoard.update { it.roundStarted(grant?.let { g -> Unreachability.RelayRow(g.host, leftOut = leftOut) }, relayOnly, hotspotRows) }
-        if (grant != null && leftOut != null) log.write(Kind.RELAY_ASIDE, "host" to grant.host, "why" to leftOut.logName())
+        StatusBoard.update { it.roundStarted(relayRows, relayOnly, hotspotRows) }
+        for (row in relayRows) row.leftOut?.let { log.write(Kind.RELAY_ASIDE, "host" to row.host, "server" to server(row.url), "why" to it.logName()) }
         refreshOngoing()
         val race = race(
             routes,
@@ -240,7 +247,7 @@ class ConnectionService : Service() {
                     // An address on a hotspot goes over that hotspot (`hotspot-scan` D4).
                     is Route.Direct -> RemoteClient.open(route.address, pairing.port, pairing.fingerprint, socketFactory = hotspotOf(route.address)?.network?.socketFactory)
                     is Route.Hotspot -> searchHotspot(hotspots.getValue(route), directs, pairing)
-                    is Route.Relay -> RelayClient.open(grant!!, pairing.fingerprint, pairing.port)
+                    is Route.Relay -> RelayClient.open(grantOf.getValue(route.url), pairing.fingerprint, pairing.port, onUpgraded = { relayHold.upgraded(route) })
                 }.let { if (it is RemoteClient.OpenResult.Open) Attempt.Opened(it) else Attempt.Failed(it) }
             },
             drop = { it.connection.cancel() },
@@ -251,8 +258,9 @@ class ConnectionService : Service() {
                         if (alive()) StatusBoard.update { it.attemptStarted(route.address) }
                     }
                     is Route.Relay -> {
-                        log.write(Kind.ATTEMPT, "route" to "relay", "host" to route.host)
-                        if (alive()) StatusBoard.update { it.relayStarted() }
+                        relayHold.started(route, System.currentTimeMillis())
+                        log.write(Kind.ATTEMPT, "route" to "relay", "host" to route.name, "server" to server(route.url))
+                        if (alive()) StatusBoard.update { it.relayStarted(route.url) }
                     }
                     is Route.Hotspot -> if (alive()) StatusBoard.update { it.hotspotStarted(HotspotSearch.subnet(route.address, route.prefix)) }
                 }
@@ -270,14 +278,16 @@ class ConnectionService : Service() {
                         if (alive()) StatusBoard.update { it.attemptFinished(route.address, outcome) }
                     }
                     is Route.Relay -> {
+                        relayHold.finished(route)
                         val outcome = Unreachability.relayResult(result)
+                        val index = server(route.url)
                         when (result) {
                             is RemoteClient.OpenResult.PinMismatch ->
-                                log.write(Kind.PIN_MISMATCH, "route" to "relay", "host" to route.host, "check" to result.refusedBy, "outcome" to outcome)
-                            is RemoteClient.OpenResult.Relayed -> relayFailed(grant!!, result.outcome, route.host, outcome, roundNetwork)
-                            else -> log.write(Kind.UNREACHABLE, "route" to "relay", "host" to route.host, "outcome" to outcome)
+                                log.write(Kind.PIN_MISMATCH, "route" to "relay", "host" to route.name, "server" to index, "check" to result.refusedBy, "outcome" to outcome)
+                            is RemoteClient.OpenResult.Relayed -> relayFailed(grantOf.getValue(route.url), result.outcome, route.name, index, outcome, roundNetwork)
+                            else -> log.write(Kind.UNREACHABLE, "route" to "relay", "host" to route.name, "server" to index, "outcome" to outcome)
                         }
-                        if (alive()) StatusBoard.update { it.relayFinished(outcome) }
+                        if (alive()) StatusBoard.update { it.relayFinished(route.url, outcome) }
                     }
                     is Route.Hotspot -> {
                         val state = if ((result as? RemoteClient.OpenResult.Searched)?.outcome == HotspotSearch.Outcome.TOO_WIDE) {
@@ -290,6 +300,8 @@ class ConnectionService : Service() {
                 }
             },
             delayBefore = ::delayBefore,
+            hold = { relayHold.hold(it, System.currentTimeMillis()) },
+            startsNextOnFailure = relayHold::startsNextOnFailure,
         )
         val winner = race.winner
         if (winner != null) identity.record(IdentityTracker.Outcome.MATCH)
@@ -300,13 +312,15 @@ class ConnectionService : Service() {
         }
         val connected = winner != null
         var leg: RelayLeg? = null
+        var relayed: Route.Relay? = null
         if (winner == null) {
-            val report = Unreachability.report(routes, race, network, grant?.let { Unreachability.RelayRow(it.host, leftOut = leftOut) }) { hotspotOf(it) != null }
+            val report = Unreachability.report(routes, race, network, relayRows) { hotspotOf(it) != null }
             log.write(Kind.ROUND, "network" to network.kind, "vpn" to network.vpn, "reason" to report.reason)
             StatusBoard.update { it.roundFailed(report) }
         } else {
             val (route, opened) = winner
             leg = opened.leg
+            relayed = route as? Route.Relay
             val shown = winnerAddress(route, opened)
             // Over a hotspot, the connection does not depend on the default network (`hotspot-scan` D5).
             connectedHotspot = when (route) {
@@ -337,7 +351,7 @@ class ConnectionService : Service() {
         StatusBoard.update { it.copy(lastClose = describe(closeInfo, error)) }
         // The desktop's codes decide the pairing and the wait; the team server's only the grant (`phone-relay` D4).
         val end = SessionEnd.decide(closeInfo, error, legEnd)
-        if (grant != null) end.relay?.let { applyRelay(grant, it, "closed", roundNetwork) }
+        relayed?.let { route -> end.relay?.let { applyRelay(grantOf.getValue(route.url), it, "closed", route.name, server(route.url), roundNetwork) } }
         return when (val decision = end.policy) {
             ConnectionPolicy.Decision.Unpair -> {
                 unpair(pairing)
@@ -357,36 +371,41 @@ class ConnectionService : Service() {
     }
 
     /** A relay attempt that did not reach the desktop: log the team server's answer and act on it (D4). */
-    private fun relayFailed(grant: RelayGrant, outcome: RelayOutcome, host: String, result: Unreachability.RelayResult, network: Network?) {
+    private fun relayFailed(grant: RelayGrant, outcome: RelayOutcome, host: String, server: Int, result: Unreachability.RelayResult, network: Network?) {
         when (outcome) {
-            is RelayOutcome.Answer -> log.write(Kind.RELAY_ANSWER, "host" to host, "error" to outcome.error.code, "retryAt" to outcome.error.detailLong("retryAt"))
+            is RelayOutcome.Answer ->
+                log.write(Kind.RELAY_ANSWER, "host" to host, "server" to server, "error" to outcome.error.code, "retryAt" to outcome.error.detailLong("retryAt"))
             else -> log.write(
                 Kind.UNREACHABLE,
                 "route" to "relay",
                 "host" to host,
+                "server" to server,
                 "error" to ((outcome as? RelayOutcome.Network)?.cause?.javaClass?.simpleName ?: (outcome as? RelayOutcome.Closed)?.code ?: (outcome as? RelayOutcome.Http)?.status),
                 "outcome" to result,
             )
         }
-        applyRelay(grant, RelayRules.action(outcome, System.currentTimeMillis()), "refused", network)
+        applyRelay(grant, RelayRules.action(outcome, System.currentTimeMillis()), "refused", host, server, network)
     }
 
-    /** Applies the gate's [action] for [grant]; a discarded grant is removed only if it is still the stored one. */
-    private fun applyRelay(grant: RelayGrant, action: RelayAction, source: String, network: Network?) {
+    /**
+     * Applies the gate's [action] for [grant] alone (`relay-failover` D5); a discarded grant is removed only if it is
+     * still stored, the others kept.
+     */
+    private fun applyRelay(grant: RelayGrant, action: RelayAction, source: String, host: String, server: Int, network: Network?) {
         relayGate.apply(action, grant, network)
         when (action) {
             RelayAction.Retry -> Unit
             RelayAction.DiscardGrant -> {
                 val changed = try {
-                    app.credentials.load()?.deviceId?.let { id -> app.credentials.updateIf(id) { if (it.relay == grant) it.withRelay(null) else it } } ?: false
+                    app.credentials.load()?.deviceId?.let { id -> app.credentials.updateIf(id) { it.withoutRelay(grant) } } ?: false
                 } catch (e: Exception) {
                     log.write(Kind.ERROR, "error" to e.logName(), "op" to "relay")
                     false
                 }
-                if (changed) log.write(Kind.RELAY_GRANT, "source" to source, "change" to "discarded", "host" to grant.host)
+                if (changed) log.write(Kind.RELAY_GRANT, "source" to source, "change" to "discarded", "host" to host, "server" to server)
             }
             else -> relayGate.leftOut(grant, System.currentTimeMillis(), network)?.let {
-                log.write(Kind.RELAY_ASIDE, "host" to grant.host, "why" to it.logName())
+                log.write(Kind.RELAY_ASIDE, "host" to host, "server" to server, "why" to it.logName())
             }
         }
     }
@@ -465,7 +484,7 @@ class ConnectionService : Service() {
             // Only a direct address — one found on the hotspot too — becomes the one tried first (`phone-relay` D3,
             // `hotspot-scan` D4).
             storeAddresses(pairing.deviceId, "hello", listed) { if (route !is Route.Relay) it.authenticated(address, listed) else it.withLatest(listed) }
-            storeRelay(pairing.deviceId, "hello", Frames.relay(hello.result))
+            storeRelays(pairing.deviceId, "hello", Frames.relays(hello.result))
             if (app.announcements.load().unsupported != null) app.announcements.update { it.copy(unsupported = null) }
 
             val watch = connection.call("attention.watch", Frames.attentionWatch(app.positions.load(pairing.deviceId)))
@@ -504,7 +523,7 @@ class ConnectionService : Service() {
                         val listed = Frames.addresses(event.data) ?: continue
                         storeAddresses(pairing.deviceId, "event", listed) { it.withLatest(listed) }
                     }
-                    EventRoute.RELAY -> storeRelay(pairing.deviceId, "event", Frames.relay(event.data))
+                    EventRoute.RELAY -> storeRelays(pairing.deviceId, "event", Frames.relays(event.data))
                     // Sessions and the watched conversation (`session-conversation`), in arrival order.
                     EventRoute.DESKTOP -> Desktop.onEvent(connection, event)
                     EventRoute.IGNORED -> Unit
@@ -543,13 +562,14 @@ class ConnectionService : Service() {
     }
 
     /**
-     * Stores the desktop's current relay grant ([grant], `null` for none) with the pairing (`phone-relay` D5). Like
-     * the address list, a store that cannot be written now is logged and the connection goes on.
+     * Stores the desktop's current relay grants ([grants], empty for none) with the pairing, replacing the list
+     * (`relay-failover` D1, D2), and lets the gate forget grants no longer listed (D5). Like the address list, a store
+     * that cannot be written now is logged and the connection goes on. Logs each grant that appeared, changed or went.
      */
-    private fun storeRelay(deviceId: String, source: String, grant: RelayGrant?) {
-        var before: RelayGrant? = null
+    private fun storeRelays(deviceId: String, source: String, grants: List<RelayGrant>) {
+        var before: List<RelayGrant> = emptyList()
         val changed = try {
-            app.credentials.updateIf(deviceId) { before = it.relay; it.withRelay(grant) }
+            app.credentials.updateIf(deviceId) { before = it.relays; it.withRelays(grants) }
         } catch (e: StoreUnavailableException) {
             log.write(Kind.STORE_UNAVAILABLE, "error" to e.cause?.javaClass?.simpleName, "op" to "relay")
             return
@@ -557,13 +577,11 @@ class ConnectionService : Service() {
             log.write(Kind.ERROR, "error" to e.logName(), "op" to "relay")
             return
         }
+        relayGate.retain(grants)
         if (!changed) return
-        val change = when {
-            grant == null -> "discarded"
-            before == null -> "stored"
-            else -> "replaced"
+        for (change in grantChanges(before, grants)) {
+            log.write(Kind.RELAY_GRANT, "source" to source, "change" to change.change.logName, "host" to change.name, "server" to change.server)
         }
-        log.write(Kind.RELAY_GRANT, "source" to source, "change" to change, "host" to grant?.host)
     }
 
     /** Decodes a watch answer event by event, so one malformed event does not lose the others. */

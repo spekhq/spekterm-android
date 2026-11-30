@@ -38,15 +38,33 @@ data class Pairing(
      * never replacing them (`addresses-and-mid-turn-replies` D1). Empty when the desktop never sent one.
      */
     val latestAddresses: List<String> = emptyList(),
-    /** The relay grant the desktop gave this phone, if any (`phone-relay` D5). Replaced or dropped by each `hello`. */
+    /**
+     * The single grant stored before `relay-failover`; read only so such a file still decodes, and turned into [relays]
+     * by [migrated], which [CredentialStore.load] applies, so nothing else ever sees it.
+     */
     val relay: RelayGrant? = null,
+    /**
+     * The relay grants the desktop gave this phone, one per team server, in the desktop's order (`relay-failover` D1).
+     * Replaced as a whole by each `hello` answer and `relay.changed`.
+     */
+    val relays: List<RelayGrant> = emptyList(),
 ) {
     override fun toString(): String =
         "Pairing(desktopName=$desktopName, addresses=$addresses, port=$port, deviceId=$deviceId, deviceSecret=<redacted>, " +
-            "lastAddress=$lastAddress, latestAddresses=$latestAddresses, relay=${relay?.host})"
+            "lastAddress=$lastAddress, latestAddresses=$latestAddresses, relays=${relays.map { it.host }})"
 
-    /** With the desktop's current grant; `null` when it holds none for this phone. */
-    fun withRelay(grant: RelayGrant?): Pairing = copy(relay = grant)
+    /** A pairing stored with a single grant, as a list of that one (`relay-failover` D1); the legacy field dropped. */
+    fun migrated(): Pairing = when {
+        relay == null -> this
+        relays.isEmpty() -> copy(relay = null, relays = listOf(relay))
+        else -> copy(relay = null)
+    }
+
+    /** With the desktop's current grants; empty when it holds none for this phone. */
+    fun withRelays(grants: List<RelayGrant>): Pairing = copy(relays = grants)
+
+    /** Without [grant], if it is still listed: the desktop may have replaced it meanwhile (`relay-failover` D5). */
+    fun withoutRelay(grant: RelayGrant): Pairing = if (grant in relays) copy(relays = relays - grant) else this
 
     /**
      * Last-good first while the desktop still lists it (or has sent no list), then the desktop's latest list, then
@@ -77,7 +95,27 @@ data class RelayGrant(val url: String, val fp: String? = null, val grant: String
         if (hostPort.startsWith("[")) hostPort.substringBefore(']') + "]" else hostPort.substringBefore(':')
     }
 
+    /** The port, written out (443 when the URL has none). */
+    val port: Int get() = url.removePrefix("wss://").let { hostPort ->
+        val afterHost = if (hostPort.startsWith("[")) hostPort.substringAfter(']') else hostPort.substringAfter(':', "")
+        afterHost.removePrefix(":").toIntOrNull() ?: 443
+    }
+
+    /** The URL with an explicit default port dropped, for telling two grants' servers apart (`relay-failover` D2). */
+    val server: String get() = if (url.endsWith(":443")) url.removeSuffix(":443") else url
+
     override fun toString(): String = "RelayGrant(url=$url, fp=$fp, grant=$grant, secret=<redacted>)"
+
+    companion object {
+        /**
+         * Each grant's name for the status screen and the log (`relay-failover` D7): its host, plus `:port` (443 written
+         * out) when another of [grants] has the same host. Keyed by URL.
+         */
+        fun displayNames(grants: List<RelayGrant>): Map<String, String> {
+            val hosts = grants.groupingBy { it.host }.eachCount()
+            return grants.associate { it.url to if ((hosts[it.host] ?: 0) > 1) "${it.host}:${it.port}" else it.host }
+        }
+    }
 }
 
 /**
@@ -105,7 +143,7 @@ class CredentialStore(context: Context, private val onChange: () -> Unit = {}) {
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
             val plain = cipher.doFinal(bytes, 1 + ivSize, bytes.size - 1 - ivSize).decodeToString()
-            return Frames.json.decodeFromString(Pairing.serializer(), plain)
+            return Frames.json.decodeFromString(Pairing.serializer(), plain).migrated()
         } catch (_: AEADBadTagException) {
             return null
         } catch (_: KeyPermanentlyInvalidatedException) {

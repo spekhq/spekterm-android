@@ -53,30 +53,50 @@ class StatusTest {
 
     @Test
     fun aRoundThroughTheRelay() {
-        val row = Unreachability.RelayRow("team.example")
-        var status = Status().roundStarted(row)
-        assertEquals(row, status.relay)
-        status = status.attemptStarted("team.example").relayStarted()
+        val row = Unreachability.RelayRow("wss://team.example", "team.example")
+        var status = Status().roundStarted(listOf(row))
+        assertEquals(listOf(row), status.relays)
+        status = status.attemptStarted("team.example").relayStarted("wss://team.example")
         // An address on the team server's host keeps its own entry.
         assertEquals(mapOf<String, Outcome?>("team.example" to null), status.attempts)
-        assertTrue(status.relay!!.started)
-        status = status.attemptFinished("team.example", Outcome.TIMED_OUT).relayFinished(Unreachability.RelayResult.DESKTOP_OFFLINE)
+        assertTrue(status.relays.single().started)
+        status = status.attemptFinished("team.example", Outcome.TIMED_OUT).relayFinished("wss://team.example", Unreachability.RelayResult.DESKTOP_OFFLINE)
         assertEquals(Outcome.TIMED_OUT, status.attempts["team.example"])
-        assertEquals(Unreachability.RelayResult.DESKTOP_OFFLINE, status.relay!!.result)
+        assertEquals(Unreachability.RelayResult.DESKTOP_OFFLINE, status.relays.single().result)
         status = status.pinnedOpen("team.example", Status.Via.RELAY)
         assertEquals(Status.Via.RELAY, status.via)
         assertEquals("team.example", status.address)
-        assertFalse(status.relay!!.started)
+        assertFalse(status.relays.single().started)
         // The next round, direct, says so.
-        assertEquals(Status.Via.DIRECT, status.roundStarted(row).pinnedOpen("192.168.0.199").via)
+        assertEquals(Status.Via.DIRECT, status.roundStarted(listOf(row)).pinnedOpen("192.168.0.199").via)
     }
 
     @Test
     fun aFailedRoundKeepsTheRelaysRowFromItsReport() {
-        val row = Unreachability.RelayRow("team.example", Unreachability.RelayResult.BUSY, started = true)
-        val failed = Unreachability.report(listOf("192.168.0.199" to Outcome.TIMED_OUT), Network(NetworkKind.WIFI, vpn = false), row)
-        assertEquals(row, Status().roundStarted(Unreachability.RelayRow("team.example")).roundFailed(failed).relay)
-        assertNull(Status().roundStarted().relay)
+        val row = Unreachability.RelayRow("wss://team.example", "team.example", Unreachability.RelayResult.BUSY, started = true)
+        val failed = Unreachability.report(listOf("192.168.0.199" to Outcome.TIMED_OUT), Network(NetworkKind.WIFI, vpn = false), listOf(row))
+        assertEquals(listOf(row), Status().roundStarted(listOf(Unreachability.RelayRow("wss://team.example", "team.example"))).roundFailed(failed).relays)
+        assertEquals(emptyList<Unreachability.RelayRow>(), Status().roundStarted().relays)
+    }
+
+    // `relay-failover` D6: one row per team server.
+
+    @Test
+    fun twoTeamServersInOrderEachWithItsOwnRow() {
+        val primary = Unreachability.RelayRow("wss://primary.example", "primary.example")
+        val second = Unreachability.RelayRow("wss://second.example", "second.example", leftOut = RelayGate.LeftOut.Aside(AsideReason.RELAY_OFF))
+        var status = Status().roundStarted(listOf(primary, second))
+        assertEquals(listOf("primary.example", "second.example"), status.relays.map { it.host })
+        status = status.relayStarted("wss://primary.example")
+        assertEquals(listOf(true, false), status.relays.map { it.started })
+        status = status.relayFinished("wss://primary.example", Unreachability.RelayResult.TIMED_OUT)
+        assertEquals(listOf(Unreachability.RelayResult.TIMED_OUT, null), status.relays.map { it.result })
+        assertEquals(RelayGate.LeftOut.Aside(AsideReason.RELAY_OFF), status.relays[1].leftOut)
+        // Connected through the second (its row's display name as the address); results reset, left-out kept.
+        status = status.pinnedOpen("second.example", Status.Via.RELAY)
+        assertEquals("second.example", status.address)
+        assertEquals(listOf(null, null), status.relays.map { it.result })
+        assertEquals(RelayGate.LeftOut.Aside(AsideReason.RELAY_OFF), status.relays[1].leftOut)
     }
 
 

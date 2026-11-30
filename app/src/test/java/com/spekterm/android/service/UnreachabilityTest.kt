@@ -136,7 +136,9 @@ class UnreachabilityTest {
 
     // `phone-relay` D6: the relay's result and the Desktop offline reason.
 
-    private fun relay(result: Unreachability.RelayResult) = Unreachability.RelayRow("team.example", result, started = true)
+    private fun relay(result: Unreachability.RelayResult, host: String = "team.example") = listOf(row(result, host))
+
+    private fun row(result: Unreachability.RelayResult, host: String) = Unreachability.RelayRow("wss://$host", host, result, started = true)
 
     @Test
     fun theDesktopIsOfflineOnTheTeamServerToo() {
@@ -170,7 +172,39 @@ class UnreachabilityTest {
     fun aRelayThatTimedOutLeavesTheReasonToTheAddresses() {
         val report = Unreachability.report(all(maintainer, Outcome.TIMED_OUT), mobile, relay(Unreachability.RelayResult.TIMED_OUT))
         assertEquals(Reason.OFF_NETWORK, report.reason)
-        assertEquals(Unreachability.RelayResult.TIMED_OUT, report.relay?.result)
+        assertEquals(Unreachability.RelayResult.TIMED_OUT, report.relays.single().result)
+    }
+
+    // `relay-failover` D6: several team servers.
+
+    @Test
+    fun theSecondTeamServerSaysTheDesktopIsOffline() {
+        val rows = listOf(row(Unreachability.RelayResult.TIMED_OUT, "primary.example"), row(Unreachability.RelayResult.DESKTOP_OFFLINE, "second.example"))
+        val report = Unreachability.report(all(maintainer, Outcome.TIMED_OUT), mobile, rows)
+        assertEquals(Reason.DESKTOP_OFFLINE, report.reason)
+        assertEquals("second.example", report.address)
+        assertEquals(rows, report.relays)
+    }
+
+    @Test
+    fun theFirstOfTwoOfflineAnswersIsNamed() {
+        val rows = listOf(row(Unreachability.RelayResult.DESKTOP_OFFLINE, "primary.example"), row(Unreachability.RelayResult.DESKTOP_OFFLINE, "second.example"))
+        assertEquals("primary.example", Unreachability.report(all(maintainer, Outcome.TIMED_OUT), mobile, rows).address)
+    }
+
+    @Test
+    fun anotherCertificateInsideTheSecondRelayIsNotTheDesktop() {
+        val rows = listOf(row(Unreachability.RelayResult.DESKTOP_OFFLINE, "primary.example"), row(Unreachability.RelayResult.DESKTOP_CERTIFICATE, "second.example"))
+        val report = Unreachability.report(all(maintainer, Outcome.TIMED_OUT), mobile, rows)
+        assertEquals(Reason.NOT_THE_DESKTOP, report.reason)
+        assertTrue(report.throughRelay)
+    }
+
+    @Test
+    fun aRefusedDirectAddressStillSaysMoreThanEveryRelay() {
+        val outcomes = listOf("192.168.0.199" to Outcome.REFUSED)
+        val rows = listOf(row(Unreachability.RelayResult.TIMED_OUT, "primary.example"), row(Unreachability.RelayResult.DESKTOP_OFFLINE, "second.example"))
+        assertEquals(Reason.REFUSED, Unreachability.report(outcomes, wifi, rows).reason)
     }
 
     @Test

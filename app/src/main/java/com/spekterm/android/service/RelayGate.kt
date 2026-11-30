@@ -66,12 +66,14 @@ object RelayRules {
 }
 
 /**
- * Whether the relay is tried in a round (`phone-relay` D4). In memory, so a restart of the app clears it; everything is
- * tied to the grant it was learned with, so a new grant from the desktop clears it too. [network] is the phone's
- * default network as the service sees it (any value that compares equal for the same network).
+ * Whether each team server's relay is tried in a round (`phone-relay` D4), kept per grant (`relay-failover` D5): one
+ * team server's answers never leave out another's. In memory, so a restart of the app clears it; each state is tied to
+ * the grant it was learned with, so a grant the desktop replaces starts afresh, and [retain] forgets the grants no longer
+ * listed. [network] is the phone's default network as the service sees it (any value that compares equal for the same
+ * network).
  */
 class RelayGate {
-    /** Why the relay is left out of a round, for the status screen. */
+    /** Why a team server is left out of a round, for the status screen. */
     sealed interface LeftOut {
         data class Aside(val why: AsideReason) : LeftOut
 
@@ -87,47 +89,47 @@ class RelayGate {
         }
     }
 
-    private var grant: RelayGrant? = null
-    private var aside: AsideReason? = null
-    private var notBefore = 0L
-    private var offNetwork: Any? = null
-    private var offNetworkSet = false
+    private class State {
+        var aside: AsideReason? = null
+        var notBefore = 0L
+        var offNetwork: Any? = null
+        var offNetworkSet = false
+    }
+
+    private val states = HashMap<RelayGrant, State>()
 
     @Synchronized
     fun apply(action: RelayAction, grant: RelayGrant, network: Any?) {
-        follow(grant)
         when (action) {
             RelayAction.Retry, RelayAction.DiscardGrant -> Unit
-            is RelayAction.SetAside -> aside = action.why
-            is RelayAction.NotBefore -> notBefore = action.at
-            RelayAction.OffOnThisNetwork -> {
+            is RelayAction.SetAside -> state(grant).aside = action.why
+            is RelayAction.NotBefore -> state(grant).notBefore = action.at
+            RelayAction.OffOnThisNetwork -> state(grant).apply {
                 offNetwork = network
                 offNetworkSet = true
             }
         }
     }
 
-    /** `null` when the relay is tried in a round now; otherwise why not. */
+    /** `null` when [grant]'s team server is tried in a round now; otherwise why not. */
     @Synchronized
     fun leftOut(grant: RelayGrant, now: Long, network: Any?): LeftOut? {
-        follow(grant)
-        aside?.let { return LeftOut.Aside(it) }
-        if (offNetworkSet && offNetwork == network) return LeftOut.ThisNetwork
-        if (now < notBefore) return LeftOut.Until(notBefore)
+        val state = states[grant] ?: return null
+        state.aside?.let { return LeftOut.Aside(it) }
+        if (state.offNetworkSet && state.offNetwork == network) return LeftOut.ThisNetwork
+        if (now < state.notBefore) return LeftOut.Until(state.notBefore)
         return null
     }
 
     fun usable(grant: RelayGrant, now: Long, network: Any?): Boolean = leftOut(grant, now, network) == null
 
-    /** Another grant than the one the state was learned with: start afresh. */
-    private fun follow(grant: RelayGrant) {
-        if (grant == this.grant) return
-        this.grant = grant
-        aside = null
-        notBefore = 0L
-        offNetwork = null
-        offNetworkSet = false
+    /** Forgets every grant not in [grants]: one given back later starts afresh, as a new one does. */
+    @Synchronized
+    fun retain(grants: Collection<RelayGrant>) {
+        states.keys.retainAll(grants.toSet())
     }
+
+    private fun state(grant: RelayGrant): State = states.getOrPut(grant) { State() }
 }
 
 /**
@@ -159,4 +161,31 @@ fun identityInput(route: Route, result: RemoteClient.OpenResult, onHotspot: Bool
     route is Route.Hotspot -> null
     onHotspot && result !is RemoteClient.OpenResult.Open -> null
     else -> identityInput(result)
+}
+
+/** One grant that appeared, was replaced or went in a new list from the desktop, for the log (`relay-failover` D7). */
+data class GrantChange(val change: Change, val name: String, val server: Int) {
+    enum class Change(val logName: String) { STORED("stored"), REPLACED("replaced"), DISCARDED("discarded") }
+}
+
+/**
+ * What changed from [before] to [after], grants matched by their team server's URL: new ones and replaced ones in
+ * [after]'s order (named and numbered as in [after]), then those gone (as in [before]).
+ */
+fun grantChanges(before: List<RelayGrant>, after: List<RelayGrant>): List<GrantChange> {
+    val old = before.associateBy { it.url }
+    val new = after.associateBy { it.url }
+    val afterNames = RelayGrant.displayNames(after)
+    val beforeNames = RelayGrant.displayNames(before)
+    val appeared = after.mapIndexedNotNull { i, grant ->
+        when (old[grant.url]) {
+            null -> GrantChange(GrantChange.Change.STORED, afterNames.getValue(grant.url), i)
+            grant -> null
+            else -> GrantChange(GrantChange.Change.REPLACED, afterNames.getValue(grant.url), i)
+        }
+    }
+    val gone = before.mapIndexedNotNull { i, grant ->
+        if (grant.url in new) null else GrantChange(GrantChange.Change.DISCARDED, beforeNames.getValue(grant.url), i)
+    }
+    return appeared + gone
 }

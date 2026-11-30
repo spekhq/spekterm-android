@@ -86,6 +86,19 @@ const failed = entries.filter((e) => e.kind === 'unreachable' || e.kind === 'pin
 const relayAttempts = entries.filter((e) => e.kind === 'attempt' && e.fields.route === 'relay').length
 const relayed = entries.filter((e) => e.kind === 'authenticated' && e.fields.route === 'relay').length
 const buckets = [...new Set(entries.map((e) => e.fields.bucket).filter(Boolean))]
+// Per team server, by the host the log names (`relay-failover` D7): attempts, authenticated, and failures by outcome
+// (`relay_answer` by its error code).
+const servers = new Map()
+const server = (host) => servers.get(host) ?? servers.set(host, { attempts: 0, authenticated: 0, failures: {} }).get(host)
+for (const e of entries) {
+  if (e.kind === 'attempt' && e.fields.route === 'relay') server(e.fields.host).attempts++
+  else if (e.kind === 'authenticated' && e.fields.route === 'relay') server(e.fields.address).authenticated++
+  else if (e.kind === 'relay_answer' || ((e.kind === 'unreachable' || e.kind === 'pin_mismatch') && e.fields.route === 'relay')) {
+    const failures = server(e.fields.host).failures
+    const why = e.kind === 'relay_answer' ? e.fields.error : e.fields.outcome ?? e.kind
+    failures[why] = (failures[why] ?? 0) + 1
+  }
+}
 
 console.log(`range            ${entries[0].time} → ${entries.at(-1).time} (${fmt(span)})`)
 console.log(`connected        ${fmt(connectedMs)} (${((100 * connectedMs) / span).toFixed(1)}% of the range)`)
@@ -94,6 +107,7 @@ for (const d of disconnections) console.log(`  ${d.time}  ${d.cause}${d.idle ===
 console.log(`reconnect time   ${reconnects.length ? reconnects.map(fmt).join(', ') : '—'}`)
 console.log(`attempts         ${attempts} (${failed} failed)`)
 if (relayAttempts > 0) console.log(`  through relay  ${relayAttempts} (${relayed} authenticated)`)
+for (const [host, s] of servers) console.log(`    ${host}  ${s.attempts} attempts, ${s.authenticated} authenticated, failed ${JSON.stringify(s.failures)}`)
 console.log(`attention        ${attention.length} — ${JSON.stringify(outcomes)} by source ${JSON.stringify(bySource)}`)
 if (delays.length) {
   console.log(`delay (offset ${offsetMs} ms)  min ${fmt(sorted[0])}  median ${fmt(pct(50))}  p90 ${fmt(pct(90))}  max ${fmt(sorted.at(-1))}`)

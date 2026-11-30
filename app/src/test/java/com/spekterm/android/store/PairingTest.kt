@@ -62,26 +62,77 @@ class PairingTest {
 
     private val grant = RelayGrant("wss://team.example:8443", "CD".repeat(32), "g1", "top-secret")
 
+    private val second = RelayGrant("wss://backup.example", null, "g2", "other-secret")
+
+    private fun decode(json: String) = Frames.json.decodeFromString(Pairing.serializer(), json)
+
     @Test
     fun aStoredPairingWithoutARelayDecodesWithNone() {
         val json = """{"desktopName":"d","addresses":["a"],"port":1,"fingerprint":"f","deviceId":"i","deviceSecret":"s"}"""
-        assertEquals(null, Frames.json.decodeFromString(Pairing.serializer(), json).relay)
+        val p = decode(json).migrated()
+        assertEquals(null, p.relay)
+        assertEquals(emptyList<RelayGrant>(), p.relays)
+    }
+
+    @Test
+    fun aStoredSingleGrantReadsAsAListOfOne() {
+        val json = """{"desktopName":"d","addresses":["a"],"port":1,"fingerprint":"f","deviceId":"i","deviceSecret":"s",""" +
+            """"relay":{"url":"wss://team.example:8443","fp":"${"CD".repeat(32)}","grant":"g1","secret":"top-secret"}}"""
+        val p = decode(json).migrated()
+        assertEquals(null, p.relay)
+        assertEquals(listOf(grant), p.relays)
+        // Written again: the list, and no `relay` key (explicitNulls off), so it reads back the same.
+        val encoded = Frames.json.encodeToString(Pairing.serializer(), p)
+        assertEquals(false, "\"relay\"" in encoded)
+        assertEquals(true, "\"relays\"" in encoded)
+        assertEquals(p, decode(encoded).migrated())
+        assertSame(p, p.migrated())
+    }
+
+    @Test
+    fun aListAlreadyStoredWinsOverALeftoverSingleGrant() {
+        val p = link.copy(relay = grant, relays = listOf(second)).migrated()
+        assertEquals(listOf(second), p.relays)
+        assertEquals(null, p.relay)
     }
 
     @Test
     fun theGrantSecretIsNeverPrinted() {
-        val p = link.withRelay(grant)
+        val p = link.withRelays(listOf(grant, second))
         assertEquals(false, "top-secret" in p.toString())
+        assertEquals(false, "other-secret" in p.toString())
         assertEquals(false, "top-secret" in grant.toString())
         assertEquals(true, "team.example" in p.toString())
-        assertEquals(p, Frames.json.decodeFromString(Pairing.serializer(), Frames.json.encodeToString(Pairing.serializer(), p)))
+        assertEquals(p, decode(Frames.json.encodeToString(Pairing.serializer(), p)))
     }
 
     @Test
-    fun theSameGrantAgainChangesNothing() {
-        val p = link.withRelay(grant)
-        assertEquals(p, p.withRelay(grant.copy()))
-        assertEquals(link, p.withRelay(null))
+    fun theSameGrantsAgainChangeNothing() {
+        val p = link.withRelays(listOf(grant, second))
+        assertEquals(p, p.withRelays(listOf(grant.copy(), second.copy())))
+        assertEquals(link, p.withRelays(emptyList()))
+    }
+
+    @Test
+    fun removingAGrantTakesOnlyThatOneAndOnlyIfStillListed() {
+        val p = link.withRelays(listOf(grant, second))
+        assertEquals(listOf(second), p.withoutRelay(grant.copy()).relays)
+        // Replaced by the desktop meanwhile (another secret): the stored list stays as it is.
+        assertEquals(p, p.withoutRelay(grant.copy(secret = "older")))
+    }
+
+    @Test
+    fun displayNamesAddThePortOnlyWhenTwoServersShareAHost() {
+        assertEquals(mapOf("wss://h:8443" to "h"), RelayGrant.displayNames(listOf(RelayGrant("wss://h:8443", null, "a", "s"))))
+        assertEquals(
+            mapOf("wss://h:8443" to "h:8443", "wss://h:9443" to "h:9443", "wss://other" to "other"),
+            RelayGrant.displayNames(listOf(RelayGrant("wss://h:8443", null, "a", "s"), RelayGrant("wss://h:9443", null, "b", "s"), RelayGrant("wss://other", null, "c", "s"))),
+        )
+        assertEquals(
+            mapOf("wss://h" to "h:443", "wss://h:8443" to "h:8443"),
+            RelayGrant.displayNames(listOf(RelayGrant("wss://h", null, "a", "s"), RelayGrant("wss://h:8443", null, "b", "s"))),
+        )
+        assertEquals("[fd7a::1]:8443", RelayGrant.displayNames(listOf(RelayGrant("wss://[fd7a::1]:8443", null, "a", "s"), RelayGrant("wss://[fd7a::1]", null, "b", "s")))["wss://[fd7a::1]:8443"])
     }
 
     @Test

@@ -5,7 +5,9 @@ workbench. It connects **directly** to a spekterm you have paired with — over 
 you forward — with no push service in between. When your desktop is on a team and you turn on its relay setting,
 the phone can also reach it through your team's own [spekterm-server](https://github.com/spekhq/spekterm-server) as a
 second path; the connection stays end-to-end encrypted to your desktop's pinned certificate, and direct stays the
-first choice ([`docs/relay-findings.md`](docs/relay-findings.md)).
+first choice ([`docs/relay-findings.md`](docs/relay-findings.md)). When the team runs more than one server, the phone
+tries each one the desktop gave it a pass for, the team's main server first, so the relay keeps working while one of
+them is down.
 
 **Status: in development.** Nothing is published yet. Findings from the phone tests:
 [`docs/spike-findings.md`](docs/spike-findings.md) (connection) and
@@ -118,7 +120,8 @@ background work: c79785f, 0.2.11; scheduled handoffs: 445dc24, 0.2.12; sending a
 0.2.24; repeating handoffs: d88a3d1, 0.2.16; what tool calls did, who sent a message and opening sent files:
 13d8ee7, 0.2.23; pictures in tool results: 6ff5fa4, 0.2.24; reaching the desktop through the team server: 233a4d2,
 0.4.0, with spekterm-server 0.4.0 relaying; answering a prompt touched on the desktop, and why one cannot be answered:
-7fb6212, not yet in a release); against an older desktop the app shows none of them, and a ready agent
+7fb6212, not yet in a release; the relay through any of the team's servers: spekterm's `team-server-failover`, not
+yet in a release, with spekterm-server 0.5.0); against an older desktop the app shows none of them, and a ready agent
 stays "Waiting for you".
 
 Not yet: the terminal view (shell sessions).

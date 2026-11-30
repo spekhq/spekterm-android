@@ -106,14 +106,17 @@ object RelayClient {
     /**
      * One relay attempt for the desktop at [port] pinned to [fingerprint]. [base] carries the shared pool and, in
      * tests, the trust for a team server without a pin. An `Open` result carries the team server's [RelayLeg].
+     * [onUpgraded] is called once, on OkHttp's thread, when the team server's TLS and upgrade completed and its
+     * certificate passed, before `relay.open` is sent (`relay-failover` D4).
      */
     suspend fun open(
         grant: RelayGrant,
         fingerprint: String,
         port: Int,
         base: OkHttpClient = RemoteClient.base,
+        onUpgraded: () -> Unit = {},
     ): RemoteClient.OpenResult {
-        val attempt = Attempt(grant, port)
+        val attempt = Attempt(grant, port, onUpgraded)
         try {
             val result = withTimeoutOrNull(OPEN_TIMEOUT_MS) {
                 val tunnel = when (val outer = attempt.openOuter(base)) {
@@ -158,7 +161,7 @@ object RelayClient {
         class Failed(val outcome: RelayOutcome) : OuterResult
     }
 
-    private class Attempt(private val grant: RelayGrant, private val port: Int) {
+    private class Attempt(private val grant: RelayGrant, private val port: Int, private val onUpgraded: () -> Unit) {
         val leg = RelayLeg(grant.host)
         @Volatile private var socket: WebSocket? = null
         @Volatile private var tunnel: TunnelSocket? = null
@@ -192,6 +195,7 @@ object RelayClient {
                     webSocket.cancel()
                     return fail(RelayOutcome.Certificate(pinned = true))
                 }
+                onUpgraded()
                 if (!webSocket.send(Frames.request(OPEN_ID, "relay.open", relayOpen(grant)))) fail(RelayOutcome.Network(null))
                 // Then nothing until the answer; the whole attempt is bounded by OPEN_TIMEOUT_MS.
             }

@@ -2,6 +2,7 @@
 
 package com.spekterm.android.ui
 
+import com.spekterm.android.store.RelayGrant
 import com.spekterm.android.attention.AttentionNotifier
 import androidx.compose.ui.res.pluralStringResource
 import com.spekterm.android.service.Unreachability
@@ -159,11 +160,13 @@ fun StatusScreen(
                             )
                         }
                     }
-                    // The team server last, while the desktop has given a grant (`phone-relay` D6).
-                    pairing.relay?.let { grant ->
-                        val row = (report?.relay ?: status.relay)?.takeIf { it.host == grant.host }
+                    // The team servers last, one per grant the desktop gave, in its order (`phone-relay` D6, `relay-failover` D6).
+                    val relayNames = RelayGrant.displayNames(pairing.relays)
+                    val relayRows = report?.relays ?: status.relays
+                    for (grant in pairing.relays) {
+                        val row = relayRows.firstOrNull { it.url == grant.url }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(stringResource(R.string.relay_row, grant.host), Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+                            Text(stringResource(R.string.relay_row, relayNames.getValue(grant.url)), Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
                             val shown = row?.takeIf { outcomes != null || it.leftOut != null || it.started }
                             if (shown != null) {
                                 Text(

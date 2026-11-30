@@ -42,10 +42,17 @@ object Unreachability {
     }
 
     /**
-     * The relay in a round: the team server's [host], what it came to ([result], `null` while trying or when it was not
-     * started), whether it was [started], and why it was left out of the round ([leftOut]).
+     * One team server in a round (`relay-failover` D6): its grant's [url] (the row's key), its display name [host], what
+     * it came to ([result], `null` while trying or when it was not started), whether it was [started], and why it was
+     * left out of the round ([leftOut]).
      */
-    data class RelayRow(val host: String, val result: RelayResult? = null, val started: Boolean = false, val leftOut: RelayGate.LeftOut? = null)
+    data class RelayRow(
+        val url: String,
+        val host: String,
+        val result: RelayResult? = null,
+        val started: Boolean = false,
+        val leftOut: RelayGate.LeftOut? = null,
+    )
 
     /**
      * A round in which no address connected. [address] is the one a reason names: the first that refused, or the
@@ -57,11 +64,11 @@ object Unreachability {
         val reason: Reason,
         val address: String? = null,
         val tailscaleHint: Boolean = false,
-        /** The relay, when the phone held a grant: after the addresses, with its result or why it was left out. */
-        val relay: RelayRow? = null,
+        /** One row per team server the phone held a grant for, in order: its result or why it was left out. */
+        val relays: List<RelayRow> = emptyList(),
     ) {
-        /** Not the desktop because of the connection inside the relay, not a direct address. */
-        val throughRelay: Boolean get() = reason == Reason.NOT_THE_DESKTOP && address == null && relay?.result == RelayResult.DESKTOP_CERTIFICATE
+        /** Not the desktop because of the connection inside a relay, not a direct address. */
+        val throughRelay: Boolean get() = reason == Reason.NOT_THE_DESKTOP && address == null && relays.any { it.result == RelayResult.DESKTOP_CERTIFICATE }
     }
 
     fun outcome(result: RemoteClient.OpenResult): Outcome = when (result) {
@@ -154,35 +161,36 @@ object Unreachability {
 
     /**
      * The report of a connection round over [routes] in which nothing opened: the direct addresses in the order tried,
-     * then the relay ([relay], `null` when the phone holds no grant) with its result.
+     * then each team server's row ([relays], one per grant held, the left-out ones included) with its result.
      */
-    fun report(routes: List<Route>, race: RaceResult<Route, *>, network: Network, relay: RelayRow?, onHotspot: (String) -> Boolean = { false }): Report {
+    fun report(routes: List<Route>, race: RaceResult<Route, *>, network: Network, relays: List<RelayRow>, onHotspot: (String) -> Boolean = { false }): Report {
         val outcomes = routes.filterIsInstance<Route.Direct>().map { it.address to (race.finished[it]?.let(::outcome) ?: Outcome.NOT_TRIED) }
-        val relayRoute = routes.filterIsInstance<Route.Relay>().firstOrNull()
-        val row = relay?.let { row ->
-            val finished = relayRoute?.let { race.finished[it] }
-            row.copy(result = finished?.let(::relayResult), started = relayRoute != null && relayRoute !in race.notTried)
+        val relayRoutes = routes.filterIsInstance<Route.Relay>().associateBy { it.url }
+        val rows = relays.map { row ->
+            val route = relayRoutes[row.url]
+            row.copy(result = route?.let { race.finished[it] }?.let(::relayResult), started = route != null && route !in race.notTried)
         }
-        return report(outcomes, network, row, onHotspot)
+        return report(outcomes, network, rows, onHotspot)
     }
 
     /**
      * The spec's rules, the first that applies. Address kinds, refusals and "no answer" look at the direct addresses
-     * only; "not the desktop" also counts the connection inside the relay (`phone-relay` D6), and not an address on the
+     * only; "not the desktop" also counts the connection inside any relay (`phone-relay` D6), and not an address on the
      * phone's hotspot ([onHotspot]), which may be another computer's (`hotspot-scan` D3 4).
      */
-    fun report(outcomes: List<Pair<String, Outcome>>, network: Network, relay: RelayRow? = null, onHotspot: (String) -> Boolean = { false }): Report {
+    fun report(outcomes: List<Pair<String, Outcome>>, network: Network, relays: List<RelayRow> = emptyList(), onHotspot: (String) -> Boolean = { false }): Report {
         val kinds = outcomes.map { kind(it.first) }
         val noOther = kinds.none { it == AddressKind.OTHER }
         fun first(outcome: Outcome) = outcomes.firstOrNull { it.second == outcome }?.first
         fun report(reason: Reason, address: String? = null, tailscaleHint: Boolean = false) =
-            Report(outcomes, network, reason, address, tailscaleHint, relay)
+            Report(outcomes, network, reason, address, tailscaleHint, relays)
+        val offline = relays.firstOrNull { it.result == RelayResult.DESKTOP_OFFLINE }
         return when {
             network.kind == NetworkKind.NONE -> report(Reason.NO_NETWORK)
             notTheDesktop(outcomes, onHotspot) != null -> report(Reason.NOT_THE_DESKTOP, notTheDesktop(outcomes, onHotspot))
-            relay?.result == RelayResult.DESKTOP_CERTIFICATE -> report(Reason.NOT_THE_DESKTOP)
+            relays.any { it.result == RelayResult.DESKTOP_CERTIFICATE } -> report(Reason.NOT_THE_DESKTOP)
             first(Outcome.REFUSED) != null -> report(Reason.REFUSED, first(Outcome.REFUSED))
-            relay?.result == RelayResult.DESKTOP_OFFLINE -> report(Reason.DESKTOP_OFFLINE, relay.host)
+            offline != null -> report(Reason.DESKTOP_OFFLINE, offline.host)
             network.kind == NetworkKind.MOBILE && !network.vpn && noOther -> report(Reason.OFF_NETWORK)
             outcomes.isNotEmpty() && outcomes.all { it.second == Outcome.TIMED_OUT || it.second == Outcome.NO_ROUTE } ->
                 report(Reason.NO_ANSWER, tailscaleHint = !network.vpn && AddressKind.TAILSCALE in kinds)

@@ -10,6 +10,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -182,7 +183,7 @@ class AddressRaceTest {
 
     // `phone-relay` D3: the relay as the last candidate, 1 s after the last direct start.
 
-    private val relay = Route.Relay("team.example")
+    private val relay = Route.Relay("wss://team.example", "team.example")
 
     private fun routes(vararg addresses: String): List<Route> = addresses.map { Route.Direct(it) } + relay
 
@@ -283,7 +284,7 @@ class AddressRaceTest {
 
     @Test
     fun aRelayOnTheHostOfADirectAddressKeepsItsOwnOutcome() = runTest {
-        val sameHost = Route.Relay("a")
+        val sameHost = Route.Relay("wss://a", "a")
         val result = race(
             listOf(Route.Direct("a"), sameHost),
             open = { route -> if (route == sameHost) Attempt.Failed(RemoteClient.OpenResult.Relayed(RelayOutcome.TimedOut)) else unreachable },
@@ -402,5 +403,148 @@ class AddressRaceTest {
         assertEquals("10.100.21.213", winnerAddress(hotspot, found))
         assertEquals("a", winnerAddress(Route.Direct("a"), RemoteClient.OpenResult.Open(RemoteConnection())))
         assertEquals("team.example", winnerAddress(relay, RemoteClient.OpenResult.Open(RemoteConnection())))
+    }
+
+    // `relay-failover` D4: the team servers in order, the chain on failure, the hold for one that is alive.
+
+    private val primary = Route.Relay("wss://primary.example", "primary.example")
+    private val second = Route.Relay("wss://second.example", "second.example")
+    private val tooLate = Attempt.Failed(RemoteClient.OpenResult.Relayed(RelayOutcome.TimedOut))
+
+    /** A race over two hanging direct addresses and both team servers, with a real [RelayHold] on virtual time. */
+    private suspend fun TestScope.twoServers(
+        useHold: Boolean = true,
+        open: suspend (Route, RelayHold) -> Attempt<String>,
+    ): Pair<RaceResult<Route, String>, Map<Route, Long>> {
+        val startedAt = mutableMapOf<Route, Long>()
+        val hold = RelayHold()
+        val result = race(
+            listOf(Route.Direct("a"), Route.Direct("b"), primary, second),
+            open = { route -> if (route is Route.Direct) awaitCancellation() else open(route, hold) },
+            drop = {},
+            onStart = {
+                startedAt[it] = currentTime
+                hold.started(it, currentTime)
+            },
+            onOutcome = { route, _ -> hold.finished(route) },
+            delayBefore = ::delayBefore,
+            hold = { if (useHold) hold.hold(it, currentTime) else null },
+            startsNextOnFailure = hold::startsNextOnFailure,
+        )
+        return result to startedAt
+    }
+
+    @Test
+    fun theSecondTeamServerStartsOneSecondAfterAPrimaryThatHangsInTls() = runTest {
+        val (result, startedAt) = twoServers { route, _ -> if (route == primary) awaitCancellation() else Attempt.Opened("second") }
+        assertEquals(1250L, startedAt[primary])
+        assertEquals(2250L, startedAt[second])
+        assertEquals(second to "second", result.winner)
+    }
+
+    @Test
+    fun aPrimaryThatFailsHandsOverAtOnceWhileDirectsStillHang() = runTest {
+        val (result, startedAt) = twoServers { route, _ ->
+            if (route == primary) {
+                delay(300)
+                tooLate
+            } else {
+                Attempt.Opened("second")
+            }
+        }
+        assertEquals(1550L, startedAt[second])
+        assertEquals(second to "second", result.winner)
+    }
+
+    @Test
+    fun anUpgradedPrimaryHoldsTheSecondUntilFiveSeconds() = runTest {
+        val (result, startedAt) = twoServers { route, hold ->
+            if (route == primary) {
+                delay(400)
+                hold.upgraded(route)
+                awaitCancellation()
+            } else {
+                Attempt.Opened("second")
+            }
+        }
+        assertEquals(1250L + RELAY_HOLD_MS, startedAt[second])
+        assertEquals(second to "second", result.winner)
+    }
+
+    @Test
+    fun withoutTheHoldTheSecondStartsAtOneSecondAnyway() = runTest {
+        // The control group: the same upgraded primary, `hold` answering nothing.
+        val (_, startedAt) = twoServers(useHold = false) { route, hold ->
+            if (route == primary) {
+                delay(400)
+                hold.upgraded(route)
+                awaitCancellation()
+            } else {
+                Attempt.Opened("second")
+            }
+        }
+        assertEquals(2250L, startedAt[second])
+    }
+
+    @Test
+    fun anUpgradedPrimaryThatFailsReleasesTheSecondAtOnce() = runTest {
+        val (_, startedAt) = twoServers { route, hold ->
+            if (route == primary) {
+                delay(400)
+                hold.upgraded(route)
+                delay(2_000)
+                tooLate
+            } else {
+                Attempt.Opened("second")
+            }
+        }
+        assertEquals(1250L + 2_400, startedAt[second])
+    }
+
+    @Test
+    fun anUpgradedPrimaryThatReachesTheDesktopMeansTheSecondNeverStarts() = runTest {
+        val (result, startedAt) = twoServers { route, hold ->
+            if (route == primary) {
+                delay(400)
+                hold.upgraded(route)
+                delay(1_600)
+                Attempt.Opened("primary")
+            } else {
+                Attempt.Opened("second")
+            }
+        }
+        assertEquals(primary to "primary", result.winner)
+        assertNull(startedAt[second])
+        assertEquals(listOf<Route>(second), result.notTried)
+    }
+
+    @Test
+    fun aTeamServerAfterAHotspotSearchStillWaitsThreeSeconds() = runTest {
+        val startedAt = mutableMapOf<Route, Long>()
+        val hold = RelayHold()
+        race(
+            listOf(Route.Hotspot("10.100.21.74", 24), primary, second),
+            open = { route -> if (route == second) Attempt.Opened("second") else awaitCancellation() },
+            drop = {},
+            onStart = {
+                startedAt[it] = currentTime
+                hold.started(it, currentTime)
+            },
+            delayBefore = ::delayBefore,
+            hold = { hold.hold(it, currentTime) },
+            startsNextOnFailure = hold::startsNextOnFailure,
+        )
+        assertEquals(3_000L, startedAt[primary])
+        assertEquals(4_000L, startedAt[second])
+    }
+
+    @Test
+    fun twoTeamServersOnOneHostKeepTheirOwnOutcomes() = runTest {
+        val a = Route.Relay("wss://h:8443", "h:8443")
+        val b = Route.Relay("wss://h:9443", "h:9443")
+        val busy = Attempt.Failed(RemoteClient.OpenResult.Relayed(RelayOutcome.Answer(RemoteError("RELAY_BUSY"))))
+        val result = race(listOf(a, b), open = { route -> if (route == a) tooLate else busy }, drop = {}, delayBefore = ::delayBefore)
+        assertEquals(tooLate.outcome, result.finished[a])
+        assertEquals(busy.outcome, result.finished[b])
     }
 }

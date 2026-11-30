@@ -28,19 +28,21 @@ data class RaceResult<K, T>(
 
 /**
  * A candidate of a connection round (`phone-relay` D3): one of the desktop's addresses, a search of the phone's own
- * hotspot — [address] and [prefix] being the phone's own there (`hotspot-scan` D2) — or the team server's relay.
+ * hotspot — [address] and [prefix] being the phone's own there (`hotspot-scan` D2) — or one team server's relay, keyed
+ * by its grant's [url] and carrying its display [name] (`relay-failover` D3, D7).
  */
 sealed interface Route {
     data class Direct(val address: String) : Route
 
     data class Hotspot(val address: String, val prefix: Int) : Route
 
-    data class Relay(val host: String) : Route
+    data class Relay(val url: String, val name: String) : Route
 }
 
 /**
  * How long after the previous start ([previous]) a candidate starts: 250 ms for an address or a hotspot search; for
- * the relay 1 s, or 3 s after a hotspot search (`phone-relay` D3, `hotspot-scan` D2).
+ * a relay 1 s — after an address or another relay — or 3 s after a hotspot search (`phone-relay` D3, `hotspot-scan` D2,
+ * `relay-failover` D4).
  */
 fun delayBefore(route: Route, previous: Route? = null): Long = when (route) {
     is Route.Direct, is Route.Hotspot -> STAGGER_MS
@@ -50,6 +52,9 @@ fun delayBefore(route: Route, previous: Route? = null): Long = when (route) {
 const val RELAY_DELAY_MS = 1_000L
 const val RELAY_AFTER_HOTSPOT_MS = 3_000L
 
+/** How long a relay that reached its team server holds the next one back, from its own start (`relay-failover` D4). */
+const val RELAY_HOLD_MS = 5_000L
+
 /**
  * The address a round's winner reached, for the status screen, the log and the address stored: the host a hotspot
  * search found (never the phone's own, which its route holds), an address as it is, the team server's host.
@@ -57,7 +62,7 @@ const val RELAY_AFTER_HOTSPOT_MS = 3_000L
 fun winnerAddress(route: Route, opened: RemoteClient.OpenResult.Open): String = when (route) {
     is Route.Direct -> route.address
     is Route.Hotspot -> opened.address ?: route.address
-    is Route.Relay -> route.host
+    is Route.Relay -> route.name
 }
 
 /**
@@ -67,6 +72,10 @@ fun winnerAddress(route: Route, opened: RemoteClient.OpenResult.Open): String = 
  * cancelled, and any other opened value — one in flight, or one that lands as the race ends — goes to [drop]
  * exactly once and is never returned. [onStart] and [onOutcome] are called from this coroutine, one at a time;
  * cancelled attempts report no outcome.
+ *
+ * When a start comes due, [hold] of the candidate started before it may postpone it by the ms it returns (`null`: start
+ * now); and when the latest started candidate fails, [startsNextOnFailure] may start the next at once, whatever the
+ * others are doing (`relay-failover` D4: the team servers' own chain).
  */
 suspend fun <K, T> race(
     addresses: List<K>,
@@ -76,6 +85,8 @@ suspend fun <K, T> race(
     onStart: (K) -> Unit = {},
     onOutcome: (K, RemoteClient.OpenResult) -> Unit = { _, _ -> },
     delayBefore: (K, previous: K) -> Long = { _, _ -> stagger },
+    hold: (previous: K) -> Long? = { null },
+    startsNextOnFailure: (failed: K, next: K) -> Boolean = { _, _ -> false },
 ): RaceResult<K, T> = coroutineScope {
     val events = Channel<Event<K, T>>(Channel.UNLIMITED) { (it as? Event.Done)?.drop(drop) }
     val finished = LinkedHashMap<K, RemoteClient.OpenResult>()
@@ -108,7 +119,17 @@ suspend fun <K, T> race(
         while (winner == null && (running > 0 || started.size < addresses.size)) {
             when (val event = events.receive()) {
                 // Only the latest start's tick starts the next; an earlier one was overtaken by a failure.
-                is Event.Tick -> if (event.index == started.size - 1 && started.size < addresses.size) start()
+                is Event.Tick -> if (event.index == started.size - 1 && started.size < addresses.size) {
+                    val wait = hold(started[event.index])
+                    if (wait != null && wait > 0) {
+                        launch {
+                            delay(wait)
+                            events.trySend(Event.Tick(event.index))
+                        }
+                    } else {
+                        start()
+                    }
+                }
                 is Event.Done -> {
                     running--
                     when (val attempt = event.attempt) {
@@ -116,7 +137,8 @@ suspend fun <K, T> race(
                         is Attempt.Failed -> {
                             finished[event.address] = attempt.outcome
                             onOutcome(event.address, attempt.outcome)
-                            if (running == 0 && started.size < addresses.size) start()
+                            val latest = event.address == started.last()
+                            if (started.size < addresses.size && (running == 0 || latest && startsNextOnFailure(event.address, addresses[started.size]))) start()
                         }
                     }
                 }

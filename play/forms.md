@@ -74,8 +74,9 @@ with no server of the developer in between.
 Since `phone-relay` (to re-enter in the Console with the release that ships it): when the user's desktop is on a spekterm
 team and its relay setting is on, the same pinned TLS may instead cross the team's own spekterm-server, which splices it to
 the desktop without terminating it — so it stays "unreadable by anyone other than the sender and recipient", and the answer
-stays **No**. What that server can see is metadata of a server the user's team runs and the user's desktop chose, not the
-developer's: the phone's IP address, when and for how long it connects, byte counts each way, and which relay grant it used
+stays **No**. Since `relay-failover`, a team may run several such servers and the phone may use any of them, each seeing
+only the tunnels that pass through it. What each server can see is metadata of a server the user's team runs and the user's
+desktop chose, not the developer's: the phone's IP address, when and for how long it connects, byte counts each way, and which relay grant it used
 (spekterm-server's protocol section 13.7); the grant's secret, which only lets the phone ask that server for a tunnel to its
 own desktop, is sent to it. The privacy policy (spekterm repository) says so. The connection log leaves the phone only when the user shares it with
 another app from Settings, which is the user giving a file to an app on the phone, not this app sending it. Likewise a
