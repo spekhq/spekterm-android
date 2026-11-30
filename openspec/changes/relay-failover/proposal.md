@@ -61,7 +61,7 @@ None.
   paragraph; `play/forms.md` notes.
 - Other repositories, not changed here: spekterm's website privacy policy (`site/src/content/docs/android/privacy.md`)
   speaks of "a pass for that server"; it should speak of a pass per team server. spekterm's `team-server-failover`
-  owns the website (its task 13.4); the policy page was not in that task's list, so this change's session asked that
-change's session (2026-11-30) to add it.
+  owns the website; its task 13.4 covers the policy page and its zh-tw page since 2026-11-30 (added at this change's
+request).
 - End-to-end testing needs the desktop side (`team-server-failover`, in progress) and a local primary + secondary
   (spekterm-server `docs/self-hosting.md` §8). The company's server (0.4.0) is not touched.
