@@ -15,6 +15,8 @@ import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -62,6 +64,7 @@ import java.text.DateFormat
 import java.util.Date
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 fun StatusScreen(
     pairing: Pairing,
     announcements: Announcements,
@@ -165,8 +168,9 @@ fun StatusScreen(
                     val relayRows = report?.relays ?: status.relays
                     for (grant in pairing.relays) {
                         val row = relayRows.firstOrNull { it.url == grant.url }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(stringResource(R.string.relay_row, relayNames.getValue(grant.url)), Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+                        // The outcome goes under the name when both do not fit: a long reason never squeezes the name.
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(stringResource(R.string.relay_row, relayNames.getValue(grant.url)), style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
                             val shown = row?.takeIf { outcomes != null || it.leftOut != null || it.started }
                             if (shown != null) {
                                 Text(

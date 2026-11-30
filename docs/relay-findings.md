@@ -85,3 +85,52 @@ Notes:
 
 Not run in this change: the maintainer removed the Pixel 7 task (2026-11-07). The phone on a real mobile network through
 the team server for ten minutes is spekterm-server's task 7.3, run once both clients are done.
+
+## 7. Several team servers (`relay-failover`, 2026-11-30)
+
+### 7.1 On the emulator, against fakes (`RelayClientTest`, tasks 2.2 and 2.6)
+
+Sixteen cases pass on the Pixel_9 emulator (Android 16). The new ones:
+
+- The team server's upgrade is reported once, before the team server receives `relay.open`; never for a team server
+  whose certificate is not the grant's pin; never for a port that accepts TCP and never answers TLS (that attempt fails
+  after 15.0 s, the upgrade timeout).
+- Two team servers raced with the real `RelayClient` and the service's `RelayHold`: a first one that never answers TLS
+  hands over to the second about a second after it started (1.17 s for the whole case); a first one that answers
+  `DESKTOP_UNAVAILABLE` hands over at once (0.23 s); a first one that answers `relay.open` after 2 s and reaches the
+  desktop wins, and the second fake team server receives no connection (2.16 s); the control, the same without the hold,
+  contacts the second.
+
+### 7.2 End to end (task 5.2)
+
+Setup: a spekterm-server primary and secondary from `~/git/spekterm-server` on this computer (`RELAY=on`, ports 8443
+and 8444, self-signed certificates, so both grants carry `fp`; `PUBLIC_URL=wss://localhost:<port>`), linked as in its
+`docs/self-hosting.md` §8; the spekterm desktop from source with its `team-server-failover` work (uncommitted, the
+maintainer's go-ahead 2026-11-30), on the dev profile, its pairings and team membership put aside for the run and
+restored byte for byte afterwards, joined to the local primary through an invite, relay setting on; the Pixel_9
+emulator's debug build paired through the pairing link; `adb reverse` for both ports; `files/relay-only` set, since the
+emulator reaches the desktop's LAN address on any network. A server "hanging in TLS" is its process stopped with
+`kill -STOP`: through `adb reverse` the TCP connection is still accepted and TLS never answers, the 2026-11-27 failure.
+
+| Case | Outcome |
+|---|---|
+| (g) The build from before this change (`ad2d68b`) paired, relay on: it stored one grant; this change's build installed over it | first round: `attempt route=relay host=localhost server=0` → `authenticated route=relay` 0.44 s later, before any `hello`; the `hello` answer then added `relay_grant source=hello change=stored host=localhost:8444 server=1` |
+| (a) Two grants | the status screen lists "Team server (relay) · localhost:8443" and "… · localhost:8444" after the addresses (screenshot looked at, not committed: the screen behind it shows the desktop's sessions) |
+| (b) Both servers up | the round connected through the primary; no `attempt … server=1` in it |
+| (c) Primary frozen, the connection dropped (pause, resume) | `attempt server=0` 07:24:32.312, `attempt server=1` 07:24:33.318 (1.006 s later), `authenticated address=localhost:8444` 0.15 s after that; the connected line: "Connected through the team server (localhost:8444)" |
+| (d) Primary resumed (`kill -CONT`), reconnect | through the primary again in 0.155 s; the secondary not contacted |
+| (e) Secondary restarted with `RELAY=off`, primary frozen | the secondary answered `RELAY_DISABLED`: `relay_aside … server=1 why=aside:relay_off`; the primary timed out at 15 s; the failed round's screen: "localhost:8443 timed out", "localhost:8444 relay off on the server"; with the primary resumed the next round connected through it and the secondary's row read "not tried: the team server does not relay" |
+| (f) The phone's grant deleted from the primary's `relay_grants` table (the command line has no per-grant revoke; `device revoke` would reach every server), primary restarted | `relay_answer … server=0 error=GRANT_INVALID`, `relay_grant source=refused change=discarded host=localhost:8443`, the secondary's attempt 43 ms later, `authenticated address=localhost:8444` 0.17 s after it; the desktop had already asked the restarted primary for a new grant, which the `hello` answer delivered (`change=stored host=localhost:8443 server=0`); the next round connected through the primary with it. Close 4004 on one leg is covered by the JVM tests only |
+| (h) Time of a relay through a team server, start to authenticated | 0.15–0.44 s on this computer through `adb reverse` — well under the 5 s hold, which therefore never came into play here; a real server over mobile data is not measured |
+| (i) The app's sockets, sampled every second (`/proc/net/tcp*` by the app's UID) during (c) and after (f)'s discard | only `127.0.0.1:8444` (the secondary) — nothing to the frozen or refusing primary |
+
+The exported log holds team server hosts and no grant id or secret (grep for `secret` and `g_<hex>`: no hit).
+`tools/analyze-log.mjs` on it counts per server: localhost:8443 10 attempts, 5 authenticated, failed
+`{"TIMED_OUT":3,"GRANT_INVALID":1}`; localhost:8444 4 attempts, 2 authenticated, failed `{"RELAY_DISABLED":2}` (and
+the one attempt made before the second grant existed, named `localhost`).
+
+Found and fixed during the run: a team server row whose reason is long ("not tried: the team server does not relay")
+squeezed the server's name into three lines; the reason now goes under the name when both do not fit.
+
+Seen in the desktop side: nothing wrong. It held both links, gave both grants, kept listing the secondary's grant while
+that server answered `RELAY_DISABLED`, and replaced the primary's deleted grant on its own.
