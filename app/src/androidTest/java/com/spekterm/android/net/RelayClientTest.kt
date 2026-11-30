@@ -72,13 +72,22 @@ class RelayClientTest {
             thread {
                 if (answerDelayMs > 0) Thread.sleep(answerDelayMs)
                 val reply = answer(id) ?: return@thread
-                if ("\"ok\":true" in reply) splice(webSocket)
-                webSocket.send(reply)
+                // After the test (a late answer to a race already over), nothing here may crash the test process.
+                runCatching {
+                    if ("\"ok\":true" in reply) splice(webSocket)
+                    webSocket.send(reply)
+                }
             }
         }
 
         private fun splice(webSocket: WebSocket) {
-            val socket = Socket("127.0.0.1", desktopPort())
+            // A late answer (the race already over, the fake desktop closed) must not crash the test process.
+            val socket = try {
+                Socket("127.0.0.1", desktopPort())
+            } catch (_: IOException) {
+                webSocket.close(4010, null)
+                return
+            }
             tcp = socket
             thread(name = "team-splice") {
                 val buffer = ByteArray(16 * 1024)
@@ -282,6 +291,141 @@ class RelayClientTest {
         } catch (e: java.lang.reflect.InvocationTargetException) {
             assertTrue("${e.cause}", e.cause is UnsupportedOperationException)
         }
+    }
+
+    // `relay-failover` 2.2: the team server's upgrade reported, before `relay.open` and never for a server that refused.
+
+    /** A TCP port that accepts (the kernel's backlog) and never answers TLS: the 2026-11-27 failure. */
+    private fun silentServer(): java.net.ServerSocket =
+        java.net.ServerSocket(0, 50, InetAddress.getByName("127.0.0.1")).also { silent += it }
+
+    private val silent = mutableListOf<java.net.ServerSocket>()
+
+    @After fun closeSilent() {
+        silent.forEach { it.close() }
+    }
+
+    @Test
+    fun theUpgradeIsReportedOnceBeforeRelayOpen() = runBlocking<Unit> {
+        desktop.enqueue(helloDesktop().response())
+        val leg = TeamLeg(::ok)
+        team.enqueue(leg.response())
+        val calls = AtomicInteger(0)
+        val textsAtUpgrade = AtomicInteger(-1)
+        val result = withTimeout(30_000) {
+            RelayClient.open(grant(), Fixture.fingerprint, desktop.port, RemoteClient.base) {
+                calls.incrementAndGet()
+                textsAtUpgrade.set(leg.texts.size)
+            }
+        }
+        assertTrue("$result", result is RemoteClient.OpenResult.Open)
+        assertEquals(1, calls.get())
+        assertEquals(0, textsAtUpgrade.get())
+        (result as RemoteClient.OpenResult.Open).connection.close()
+    }
+
+    @Test
+    fun noUpgradeIsReportedForAnotherCertificateOrASilentServer() = runBlocking<Unit> {
+        team.enqueue(TeamLeg(::ok).response())
+        val calls = AtomicInteger(0)
+        val refused = withTimeout(30_000) { RelayClient.open(grant(fp = Fixture.wrongFingerprint), Fixture.fingerprint, desktop.port) { calls.incrementAndGet() } }
+        assertEquals(RemoteClient.OpenResult.Relayed(RelayOutcome.Certificate(pinned = true)), refused)
+
+        val quiet = silentServer()
+        val started = System.nanoTime()
+        val hung = withTimeout(40_000) {
+            RelayClient.open(RelayGrant("wss://127.0.0.1:${quiet.localPort}", Fixture.fingerprint, "g", "s"), Fixture.fingerprint, desktop.port) { calls.incrementAndGet() }
+        }
+        val elapsedMs = (System.nanoTime() - started) / 1_000_000
+        assertTrue("$hung", hung is RemoteClient.OpenResult.Relayed)
+        assertTrue("failed after $elapsedMs ms", elapsedMs >= RelayClient.UPGRADE_TIMEOUT_MS - 1_000)
+        assertEquals(0, calls.get())
+    }
+
+    // `relay-failover` 2.6: a round over two team servers with the real client and the service's RelayHold.
+
+    private class TwoServerRound(val result: RaceResult<Route, RemoteConnection>, val startedAt: Map<Route, Long>)
+
+    private suspend fun roundOver(first: RelayGrant, second: RelayGrant, useHold: Boolean = true): TwoServerRound {
+        val grants = listOf(first, second)
+        val names = RelayGrant.displayNames(grants)
+        val routes: List<Route> = grants.map { Route.Relay(it.url, names.getValue(it.url)) }
+        val byUrl = grants.associateBy { it.url }
+        val hold = RelayHold()
+        val startedAt = java.util.concurrent.ConcurrentHashMap<Route, Long>()
+        val result = withTimeout(60_000) {
+            race(
+                routes,
+                open = { route ->
+                    route as Route.Relay
+                    RelayClient.open(byUrl.getValue(route.url), Fixture.fingerprint, desktop.port, RemoteClient.base) { hold.upgraded(route) }.attempt()
+                },
+                drop = { it.cancel() },
+                onStart = {
+                    val now = System.currentTimeMillis()
+                    startedAt[it] = now
+                    hold.started(it, now)
+                },
+                onOutcome = { route, _ -> hold.finished(route) },
+                delayBefore = ::delayBefore,
+                hold = { if (useHold) hold.hold(it, System.currentTimeMillis()) else null },
+                startsNextOnFailure = hold::startsNextOnFailure,
+            )
+        }
+        return TwoServerRound(result, startedAt)
+    }
+
+    @Test
+    fun aPrimaryThatHangsInTlsHandsOverToTheSecondAfterASecond() = runBlocking<Unit> {
+        desktop.enqueue(helloDesktop().response())
+        team.enqueue(TeamLeg(::ok).response())
+        val quiet = silentServer()
+        val round = roundOver(RelayGrant("wss://127.0.0.1:${quiet.localPort}", Fixture.fingerprint, "g0", "s"), grant())
+        val (first, second) = round.startedAt.keys.sortedBy { round.startedAt.getValue(it) }
+        assertEquals(second, round.result.winner!!.first)
+        val gap = round.startedAt.getValue(second) - round.startedAt.getValue(first)
+        assertTrue("second started $gap ms after the first", gap in 700..1_300)
+        round.result.winner!!.second.close()
+    }
+
+    @Test
+    fun aPrimaryThatSaysTheDesktopIsOfflineHandsOverAtOnce() = runBlocking<Unit> {
+        val primary = Fixture.server().apply { start() }.also { extra += it }
+        primary.enqueue(TeamLeg({ error(it, "DESKTOP_UNAVAILABLE") }).response())
+        desktop.enqueue(helloDesktop().response())
+        team.enqueue(TeamLeg(::ok).response())
+        val round = roundOver(grant(server = primary), grant())
+        val first = Route.Relay(grant(server = primary).url, "127.0.0.1:${primary.port}")
+        val second = round.result.winner!!.first
+        assertNotEquals(first, second)
+        val gap = round.startedAt.getValue(second) - round.startedAt.getValue(first)
+        assertTrue("second started $gap ms after the first", gap < 700)
+        round.result.winner!!.second.close()
+    }
+
+    @Test
+    fun anAlivePrimaryHoldsTheSecondAndWins() = runBlocking<Unit> {
+        val primary = Fixture.server().apply { start() }.also { extra += it }
+        primary.enqueue(TeamLeg(::ok, answerDelayMs = 2_000).response())
+        desktop.enqueue(helloDesktop().response())
+        team.enqueue(TeamLeg(::ok).response())
+        val round = roundOver(grant(server = primary), grant())
+        assertEquals(grant(server = primary).url, (round.result.winner!!.first as Route.Relay).url)
+        assertEquals(0, team.requestCount)
+        round.result.winner!!.second.close()
+    }
+
+    @Test
+    fun withoutTheHoldTheSecondIsContacted() = runBlocking<Unit> {
+        // The control group for the case above.
+        val primary = Fixture.server().apply { start() }.also { extra += it }
+        primary.enqueue(TeamLeg(::ok, answerDelayMs = 2_000).response())
+        desktop.enqueue(helloDesktop().response())
+        desktop.enqueue(helloDesktop().response())
+        team.enqueue(TeamLeg(::ok).response())
+        val round = roundOver(grant(server = primary), grant(), useHold = false)
+        assertTrue("team server contacted ${team.requestCount} times", team.requestCount >= 1)
+        round.result.winner!!.second.close()
     }
 
     private fun otherServer(): MockWebServer {
