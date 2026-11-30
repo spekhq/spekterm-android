@@ -78,7 +78,13 @@ stays **No**. Since `relay-failover`, a team may run several such servers and th
 only the tunnels that pass through it. What each server can see is metadata of a server the user's team runs and the user's
 desktop chose, not the developer's: the phone's IP address, when and for how long it connects, byte counts each way, and which relay grant it used
 (spekterm-server's protocol section 13.7); the grant's secret, which only lets the phone ask that server for a tunnel to its
-own desktop, is sent to it. The privacy policy (spekterm repository) says so. The connection log leaves the phone only when the user shares it with
+own desktop, is sent to it. The privacy policy (spekterm repository) says so.
+
+Since `hotspot-scan` (0.11.0): when the phone shares its Wi-Fi hotspot and the system reports it as a local network, the
+app also looks for the desktop among the devices on that hotspot — the user's own network, devices the user let join. A
+device that is not the paired desktop gets only the TCP handshake and, if it accepts the port, the TLS greeting; the app
+sends no user data before the paired desktop's pin is confirmed, and closes the rest. Nothing is collected, and the answer
+stays **No**; the privacy policy says so (from 2026-11-30). The connection log leaves the phone only when the user shares it with
 another app from Settings, which is the user giving a file to an app on the phone, not this app sending it. Likewise a
 file the agent sent, which the user opens with another app on the phone (0.2.0), reaches only the app the user chooses. Even an app that
 collects nothing must submit the form and a privacy policy URL; both state that nothing is collected or shared.
