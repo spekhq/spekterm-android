@@ -39,8 +39,8 @@ run (22:57–22:58) were read over adb and are quoted here, to be copied into th
    (`92:44:CC:…:0A:F0`, read on the desktop with `openssl s_client`).
 3. **The subnet did not change between hotspot sessions**: turned on at 21:47, then Wi-Fi off and on (21:52–21:55),
    then the hotspot off and on three times (22:56:22, 22:56:47, 22:57:11, read with `ip -4 -br addr`); every time the
-   phone was `10.100.21.74/24`, and the desktop got `10.100.21.213` the one time it joined. Not measured: after the
-   phone restarts.
+   phone was `10.100.21.74/24`, and the desktop got `10.100.21.213` the one time it joined. After the phone
+   restarted (2026-11-30) it was `10.146.39.137/24`: the subnet changes with a restart (task 5.2).
 4. **"A hotspot is on" needs no privileged API**: the network with `LOCAL_NETWORK` and without `INTERNET` appeared
    within 3 s of turning the hotspot on (21:47:17 interface up, 21:47:20 address and network, from the probe's own log
    read over adb) and was gone after
@@ -212,8 +212,8 @@ built by a pure function outside the service, tested to hold no host address. Th
   in it is opened unbound and is cut when the default network changes, as today; rare, IPv4 covers the hotspot.
 - [A VPN that captures private addresses (Tailscale with an exit node)] → Binding to the hotspot's network should keep
   the search and the connection off it; not measured.
-- [The subnet may change after the phone restarts] → Then the stored hotspot address fails and the search finds the
-  new one in the same round.
+- [The subnet changes when the phone restarts (measured 2026-11-30)] → The stored hotspot address then fails and the
+  search finds the new one in the same round (measured: 2.4 s).
 
 ## Migration Plan
 
