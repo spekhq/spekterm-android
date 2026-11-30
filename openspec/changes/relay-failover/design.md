@@ -165,8 +165,10 @@ appeared, changed or went, with its host — computed by a pure `grantChanges(be
   connects through the secondary in the next round; `GRANT_INVALID` on one server (its grant deleted from that server's
 database, since the command line has no per-grant revoke and `device revoke` reaches every server) leaves the other.
 Close 4004 on one leg is covered by the JVM tests of `RelayGate` and `SessionEnd` only. The dev desktop
-  profile has 18 paired phones, over the 16-grants-per-server limit: stale pairings are removed first (kewang's OK, it is
-  his profile). On the Pixel: kewang's real use away from the desktop's network once a team actually has a secondary.
+  profile has 18 paired phones, over the 16-grants-per-server limit: stale pairings are removed first (the dev profile may be
+  changed freely). On the Pixel, a single team server only (kewang, 2026-11-30: no team with a secondary is reachable and
+  the company's server still fails TLS): the migration from a stored single grant on a real phone, the relay through one
+  local server in `relay-only` mode, and direct connections unchanged; failover between servers rests on the emulator run.
 
 ## Risks / Trade-offs
 
