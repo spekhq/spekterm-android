@@ -122,18 +122,22 @@ started in that order and SHALL overlap: the next attempt SHALL start 250 millis
 started, or at once when every attempt started so far has failed, while the earlier ones continue. Each attempt
 SHALL have a bounded connection timeout. When the phone shares a hotspot ("Search the phone's own hotspot"), the
 search of each hotspot SHALL follow the direct addresses as one more attempt, started like an address: 250
-milliseconds after the previous attempt started, or at once when every attempt started so far has failed. When the
-phone holds a usable relay grant that is not set aside or waiting ("Reach the desktop through the team server"), the
-team server SHALL be the round's last attempt, started 1 second after the last direct attempt started, or 3 seconds
-after the last hotspot search started when the round has one, or at once when every attempt started so far has
-failed. The app SHALL use the
+milliseconds after the previous attempt started, or at once when every attempt started so far has failed. Each usable
+relay grant the phone holds that is not set aside or waiting ("Keep the desktop's relay grant", "Reach the desktop
+through the team server") SHALL add one attempt through the team server it names, after the direct addresses and the
+hotspot searches, in the order the desktop listed the grants. The first team server SHALL start 1 second after the last
+direct attempt started, or 3 seconds after the last hotspot search started when the round has one; each next team server
+SHALL start 1 second after the previous team server started, or at once when the previous team server's attempt fails —
+except that when the previous team server has by the end of that second completed its TLS handshake and WebSocket
+upgrade and its attempt has not failed, the next SHALL start when that attempt fails or 5 seconds after it started, whichever comes
+first. Any attempt SHALL start at once when every attempt started so far has failed. The app SHALL use the
 first attempt on which the pinned handshake with the desktop completes, SHALL close every other attempt of the round
 before sending any frame on it and start no further attempt, and SHALL remember which address connected when it was a
 direct one or was found by a hotspot search. At most one connection of a round SHALL ever send a frame to the desktop.
 
 The status screen SHALL show the addresses in the order they are tried, updated when the desktop sends a new
-list, followed by each hotspot of the round (searched, or too large to search) and then, while a grant is held, the
-team server; when there are more than three addresses, it MAY show only
+list, followed by each hotspot of the round (searched, or too large to search) and then, while grants are held, each
+team server in the grants' order; when there are more than three addresses, it MAY show only
 how many there are and the address in use until the user asks to see them all, and then SHALL show all of them in that
 order.
 
@@ -200,6 +204,27 @@ order.
 - **THEN** the hotspot search starts at once after the last address failed, and the team server's attempt starts 3
   seconds after the search started, or at once if the search ended with nothing found before that, unless the search
   connects first
+
+#### Scenario: The first team server hangs in TLS
+
+- **WHEN** the phone holds grants from two team servers, no direct address answers, and the first team server accepts
+  the TCP connection but never answers TLS
+- **THEN** the attempt through the second team server starts 1 second after the first one's, and the app authenticates
+  with the desktop through the second without waiting for the first one's timeout
+
+#### Scenario: The first team server is alive
+
+- **WHEN** the phone holds grants from two team servers, no direct address answers, and the first team server completes
+  its upgrade within a second and reaches the desktop 2 seconds after its attempt started
+- **THEN** the app authenticates through the first team server, and the second team server is never contacted in that
+  round
+
+#### Scenario: The first team server cannot reach the desktop
+
+- **WHEN** the phone holds grants from two team servers, no direct address answers, and the first team server completes
+  its upgrade and then answers that the desktop is not connected to it
+- **THEN** the attempt through the second team server starts at once on that answer, even while direct attempts are
+  still waiting for their timeout
 
 ### Requirement: Reconnect with backoff
 
@@ -340,7 +365,7 @@ After a round in which no address connected, the app SHALL keep each address's o
 out, refused (something at the address answered and refused the connection on the port), no route, name not
 found, certificate mismatch, another failure, or not tried — and the phone's network at the round's start: none,
 Wi-Fi or Ethernet, mobile data (no Wi-Fi or Ethernet), or other (for example only a tether), and whether a VPN was
-on. When the team server was part of the round, the app SHALL also keep its outcome: one of the address outcomes, or
+on. For each team server that was part of the round, the app SHALL also keep its outcome: one of the address outcomes, or
 the desktop not connected to the team server, the desktop refused, the team server busy, asked too often, relaying
 off, the grant not valid, the team server's certificate, or the team server's certificate changed. It SHALL classify each direct address as:
 
@@ -354,12 +379,13 @@ off, the grant not valid, the team server's certificate, or the team server's ce
 From these it SHALL choose one reason, the first that applies:
 
 1. **No network**: the phone had no network.
-2. **Not the desktop**: some address, or the connection inside the team server, presented a certificate that does not
+2. **Not the desktop**: some address, or the connection inside some team server, presented a certificate that does not
    match the pin.
 3. **Refused**: some direct address refused. The app SHALL name the address and the port, and say that if it is the
    desktop, spekterm is not running or remote access is off — not that it is the desktop.
-4. **Desktop offline**: the team server answered that the desktop is not connected to it. The app SHALL say that the
-   team server could not reach the desktop either, so it may be asleep, off or offline, or spekterm may not be running.
+4. **Desktop offline**: some team server answered that the desktop is not connected to it. The app SHALL name the first
+   such team server in the grants' order and say that it could not reach the desktop either, so the desktop may be asleep, off or offline, or
+   spekterm may not be running.
 5. **Off the desktop's network**: the phone was on mobile data with no VPN on, and no direct address is other.
 6. **No answer**: every direct address timed out or had no route. The app SHALL say that the desktop may be asleep or
    off, on another network, or behind a firewall that blocks the port — not only that the network is wrong. When
@@ -368,8 +394,9 @@ From these it SHALL choose one reason, the first that applies:
 7. **Could not reach**: none of the above.
 
 The status screen SHALL show the reason in plain words with what the user can do about it, and SHALL show every
-address, in the order tried, with its outcome, even when there are more than three, followed by the team server and its
-outcome when it was part of the round, or why it was left out (set aside, waiting until a time, or not on this network). The ongoing
+address, in the order tried, with its outcome, even when there are more than three, followed by each team server the
+phone holds a grant for, in the grants' order, with its outcome when it was part of the round, or why it was left out
+(set aside, waiting until a time, or not on this network). The ongoing
 notification SHALL say in a short form that the desktop cannot be reached (no network, refused, not the desktop, or
 cannot be reached), without blaming the network for the generic cases.
 
@@ -378,7 +405,8 @@ and SHALL be cleared when a round completes a pinned handshake on some address (
 connection afterwards) or the user pauses. While the app is paused, waits after throttling, or shows that the
 desktop's identity changed or that a version update is needed, the status screen and the ongoing notification
 SHALL say that instead of a reason. The connection log SHALL record each attempt's outcome and the network at
-each round, with no more about addresses than it already records, and for the team server only its host.
+each round, with no more about addresses than it already records, and for each team server only its host (with its
+port when two of the phone's team servers share a host) and its position in the grants' order.
 
 #### Scenario: On mobile data without Tailscale
 
@@ -394,6 +422,20 @@ each round, with no more about addresses than it already records, and for the te
   that the desktop is not connected
 - **THEN** the status screen says the team server could not reach the desktop either and it may be asleep, off or
   offline, and lists the team server after the addresses with that outcome
+
+#### Scenario: One team server is down, the other says the desktop is offline
+
+- **WHEN** the phone holds grants from two team servers, every direct address times out, the first team server's
+  attempt times out and the second answers that the desktop is not connected to it
+- **THEN** the status screen says the second team server could not reach the desktop either, naming it, and lists both
+  team servers after the addresses in the grants' order, the first with "timed out" and the second with that outcome
+
+#### Scenario: One team server set aside
+
+- **WHEN** the phone holds grants from two team servers, the first answered `RELAY_DISABLED` in an earlier round, and a
+  round fails
+- **THEN** the status screen lists the first team server as not tried because it does not relay, and the second with its
+  outcome
 
 #### Scenario: No answer with Tailscale off
 
@@ -429,41 +471,73 @@ each round, with no more about addresses than it already records, and for the te
 
 ### Requirement: Keep the desktop's relay grant
 
-The app SHALL keep, with the pairing and protected as the device secret is, the relay grant the desktop gives this
-phone: the team server's address, its certificate fingerprint when one is given, the grant's id and its secret. The
-grant SHALL be usable only when the address is `wss://` with a host and no path, the fingerprint is absent or 64
-hexadecimal digits, and the id and secret are non-empty. Each answer to `hello` SHALL set the stored grant to the one it
-carries, or to none when it carries none or one that is not usable; each `relay.changed` event SHALL do the same with
-its value. The app SHALL discard the grant when the team server says it is not valid (`GRANT_INVALID`, or close code
-4004 on the connection to the team server), unless the desktop gave a different grant meanwhile, and SHALL discard it
-with the pairing. The grant SHALL never be taken from a pairing link or the answer to `pair`, and the secret SHALL never
-appear in the connection log, the status screen or a notification. Failing to store the grant SHALL NOT end the
-connection.
+The app SHALL keep, with the pairing and protected as the device secret is, the relay grants the desktop gives this
+phone, in the order the desktop lists them — one per team server: the team server's address, its certificate
+fingerprint when one is given, the grant's id and its secret. A grant SHALL be usable only when the address is `wss://`
+with a host and no path, the fingerprint is absent or 64 hexadecimal digits, and the id and secret are non-empty.
+
+Each answer to `hello` and each `relay.changed` event SHALL replace the stored list: with the usable grants of its
+`relays` list, in order, when it carries `relays` as a list — leaving out alone a grant that is not usable or whose
+address an earlier grant of the list already has, keeping at most the first nine, and ignoring `relay`; otherwise (a
+desktop that sends no `relays`) with its `relay` as a list of one when that grant is usable, or with none. A grant the new
+list no longer holds is thereby discarded. The app SHALL discard one grant when its team server says it is not valid
+(`GRANT_INVALID`, or close code 4004 on the connection to that team server) — only if the stored list still holds that
+same grant, which the desktop may have replaced meanwhile — leaving the other grants as they are, and SHALL discard them all with the pairing. A pairing stored with a
+single grant before this list existed SHALL read as a list of that one grant.
+
+A grant SHALL be used only with the team server it names. Grants SHALL never be taken from a pairing link or the answer
+to `pair`, and a secret SHALL never appear in the connection log, the status screen or a notification. Failing to store
+the grants SHALL NOT end the connection.
 
 #### Scenario: The desktop gives a grant
 
-- **WHEN** the desktop's answer to `hello` carries a usable `relay`
-- **THEN** the app stores it, and the status screen lists the team server as the last way to reach the desktop
+- **WHEN** the desktop's answer to `hello` carries no `relays` and a usable `relay`
+- **THEN** the app stores it as its only grant, and the status screen lists the team server as the last way to reach the
+  desktop
+
+#### Scenario: The desktop gives a grant per team server
+
+- **WHEN** the desktop's answer to `hello` carries `relays` with grants from a primary and a secondary, and `relay` equal
+  to the first
+- **THEN** the app stores both, in that order, and the status screen lists both team servers after the addresses
+
+#### Scenario: A team server's grant goes away
+
+- **WHEN** the phone holds grants from two team servers and the desktop sends `relay.changed` whose `relays` holds only
+  the second
+- **THEN** the app discards the first grant and keeps the second, and later rounds try only the second team server after
+  the direct addresses
 
 #### Scenario: The desktop takes the grant back while connected
 
-- **WHEN** the phone is connected and the desktop sends `relay.changed` with `relay: null`
-- **THEN** the app discards the grant, and later rounds try the direct addresses only
+- **WHEN** the phone is connected and the desktop sends `relay.changed` with `relay: null` and `relays: []`
+- **THEN** the app discards every grant, and later rounds try the direct addresses only
 
 #### Scenario: An older desktop
 
-- **WHEN** the desktop answers `hello` without `relay`
+- **WHEN** the desktop answers `hello` without `relays` and without `relay`
 - **THEN** the app holds no grant and connects exactly as it did before the relay existed
+
+#### Scenario: One grant in the list is not usable
+
+- **WHEN** the desktop's `relays` holds a grant whose address has a path, followed by a usable grant
+- **THEN** the app stores only the usable grant
+
+#### Scenario: After updating the app
+
+- **WHEN** the app is updated on a phone that stored one grant with its pairing, and starts before reaching the desktop
+- **THEN** it tries that team server in its first round, as before the update
 
 #### Scenario: The grant was revoked
 
-- **WHEN** the team server answers `relay.open` with `GRANT_INVALID`
-- **THEN** the app discards the grant and does not try the relay again until the desktop gives a new one
+- **WHEN** the phone holds grants from two team servers and the first answers `relay.open` with `GRANT_INVALID`
+- **THEN** the app discards the first grant only, does not try the first team server again until the desktop gives a new
+  grant for it, and keeps trying the second
 
 ### Requirement: Reach the desktop through the team server
 
-With a usable grant, the app SHALL be able to reach the desktop through the team server: it SHALL open a WebSocket over
-TLS to the grant's address with the path `/relay`, and SHALL check the team server's certificate before sending
+With a usable grant, the app SHALL be able to reach the desktop through the team server that grant names: it SHALL open
+a WebSocket over TLS to the grant's address with the path `/relay`, and SHALL check the team server's certificate before sending
 anything — against the grant's fingerprint (the leaf certificate's SHA-256 over its DER, no certificate authority, no
 host name) when the grant has one, otherwise against the system's trusted certificate authorities and the host name.
 It SHALL then send one `relay.open` request with the protocol versions it speaks, the grant's id and its secret, and
@@ -473,18 +547,19 @@ inside it, checked exactly as a direct connection is ("Trust only the pinned cer
 SHALL give the whole attempt — the team server's TLS and upgrade, the wait for the desktop and the desktop's TLS — at
 least 25 seconds before giving it up, and SHALL never send `pair` through the team server.
 
-The app SHALL act on the team server's answers and close codes:
+The app SHALL act on each team server's answers and close codes for that team server's grant only, leaving the other
+grants and their team servers as they are:
 
-- `GRANT_INVALID`, or close code 4004 on the connection to the team server: discard the grant ("Keep the desktop's relay
-  grant"); this SHALL never end the pairing.
-- `RELAY_DISABLED`, an HTTP 404 answer to the upgrade, or `UNSUPPORTED_VERSION`: stop trying the relay until the grant
+- `GRANT_INVALID`, or close code 4004 on the connection to the team server: discard that grant ("Keep the desktop's
+  relay grant"); this SHALL never end the pairing.
+- `RELAY_DISABLED`, an HTTP 404 answer to the upgrade, or `UNSUPPORTED_VERSION`: stop trying that team server until its grant
   changes or the app restarts.
 - A team server certificate that does not match the grant's fingerprint: say that the team server's certificate
-  changed, and stop trying the relay on the current network until the phone's network changes, the grant changes or
+  changed, and stop trying that team server on the current network until the phone's network changes, its grant changes or
   the app restarts.
 - `BAD_FRAME`, `BAD_PARAMS`, `UNKNOWN_OPERATION`, a successful answer the app cannot use, close code 1003 or 1009: record
-  it and stop trying the relay until the grant changes or the app restarts.
-- `RATE_LIMITED`: leave the relay out of rounds until `detail.retryAt`, and never more than 15 minutes.
+  it and stop trying that team server until its grant changes or the app restarts.
+- `RATE_LIMITED`: leave that team server out of rounds until `detail.retryAt`, and never more than 15 minutes.
 - `DESKTOP_UNAVAILABLE`, `DESKTOP_REFUSED`, `RELAY_BUSY`, `INTERNAL`, any other error or HTTP status, close codes 4010,
   1001 and any other close code, and a connection that drops without a close code: try again in the next round, with
   the backoff of "Reconnect with backoff". The close code 4003 that follows an error answer SHALL be ignored in favor of
@@ -492,8 +567,8 @@ The app SHALL act on the team server's answers and close codes:
 
 A close code or an error from the desktop on the inner connection SHALL be honored as on a direct connection ("Honor
 the desktop's close codes"), and only the desktop's codes SHALL decide whether the pairing ends and how long the app
-waits before the next round; the team server's answers and close codes SHALL decide only what happens to the grant and
-the relay, as listed above, whatever the desktop's connection did.
+waits before the next round; a team server's answers and close codes SHALL decide only what happens to its grant and to
+the attempts through it, as listed above, whatever the desktop's connection did.
 
 #### Scenario: Away from the desktop's network
 
@@ -509,12 +584,13 @@ the relay, as listed above, whatever the desktop's connection did.
 
 #### Scenario: The team server revokes the grant while connected
 
-- **WHEN** the phone is connected through the team server and the team server closes its connection with 4004
+- **WHEN** the phone holds one grant, is connected through its team server, and the team server closes its connection
+  with 4004
 - **THEN** the app discards the grant, keeps the pairing, and tries the direct addresses in the next round
 
 #### Scenario: The team server's certificate changed
 
-- **WHEN** the grant carries a fingerprint and the team server presents another certificate
+- **WHEN** the phone holds one grant, the grant carries a fingerprint and the team server presents another certificate
 - **THEN** the app sends nothing to it, the status screen says the team server's certificate changed, and the app does
   not try the relay again on that network until the phone's network changes, the desktop gives another grant or the app
   restarts; direct addresses are tried as before
@@ -531,18 +607,25 @@ the relay, as listed above, whatever the desktop's connection did.
 
 #### Scenario: Asked too often
 
-- **WHEN** the team server answers `RATE_LIMITED` with `retryAt` five minutes ahead
+- **WHEN** the phone holds one grant and its team server answers `RATE_LIMITED` with `retryAt` five minutes ahead
 - **THEN** rounds in the next five minutes try only the direct addresses, and the status screen says when the relay is
   tried again
 
 #### Scenario: The team server does not relay
 
-- **WHEN** the team server answers `RELAY_DISABLED`
+- **WHEN** the phone holds one grant and its team server answers `RELAY_DISABLED`
 - **THEN** the app does not try the relay again until the grant changes or the app restarts
+
+#### Scenario: One of two team servers does not relay
+
+- **WHEN** the phone holds grants from two team servers and the first answers `RELAY_DISABLED`
+- **THEN** the app does not try the first again until its grant changes or the app restarts, and keeps trying the second
+  in every round in which no direct address answers
 
 ### Requirement: Show which path is in use
 
-When the connection goes through the team server, the status screen SHALL say so and name the team server's host, and
+When the connection goes through a team server, the status screen SHALL say so and name that team server's host (with
+its port when two of the phone's team servers share a host), and
 the ongoing notification SHALL say that the phone is connected through the team server. When it is direct, both SHALL
 read as they did before the relay existed.
 
@@ -557,6 +640,11 @@ read as they did before the relay existed.
 - **WHEN** the phone, connected through the team server, joins the desktop's Wi-Fi
 - **THEN** the app races again at once, connects directly, and the status screen and notification no longer mention the
   team server
+
+#### Scenario: Connected through a secondary
+
+- **WHEN** the first team server does not answer and the phone authenticates through the second
+- **THEN** the status screen names the second team server's host as the way in use
 
 ### Requirement: Search the phone's own hotspot
 
