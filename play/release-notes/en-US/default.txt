@@ -1,2 +1,3 @@
-- "Idle · running in background": an agent that finished its turn but still runs a shell or a subagent in the background now says so on its row, under its conversation's title and in the reply bar, with a dot of its own, as on the desktop.
-- The summary at the top of the session list counts these sessions on their own; tap it to see only them.
+- Your team can now run more than one spekterm-server: your desktop gives the phone a pass for each, and the phone tries them in turn, so it still reaches your desktop through the team when one server is down. Needs spekterm 0.5.0.
+- Settings lists each team server with how it fared.
+- When your desktop joins your phone's own Wi-Fi hotspot, the app finds it there by itself (on Android versions that report the hotspot as a local network).
