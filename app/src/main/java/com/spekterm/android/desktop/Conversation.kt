@@ -128,22 +128,32 @@ object ConversationReducer {
             ConversationUpdate.UNAVAILABLE -> Phase.UNAVAILABLE
             else -> Phase.CATCHING_UP
         }
-        var truncated: Boolean
+        val (entries, truncated) = merged(c.entries, c.truncated, update.events, update.reset, update.truncated)
+        val next = c.copy(entries = entries, truncated = truncated, phase = phase)
+        return Replies.confirm(next, update.events, now)
+    }
+
+    /**
+     * [held] after one delivery of [events], and whether older entries are not held: a replacing delivery replaces and
+     * brings its own [truncated]; an appending one drops entries whose uuid is already held and keeps [heldTruncated].
+     * At most [CAP] are kept. Shared with a background subagent's entries (`background-task-detail` D5).
+     */
+    fun merged(held: List<Entry>, heldTruncated: Boolean, events: List<Entry>, reset: Boolean, truncated: Boolean): Pair<List<Entry>, Boolean> {
+        var cut: Boolean
         var entries: List<Entry>
-        if (update.reset) {
-            entries = update.events
-            truncated = update.truncated
+        if (reset) {
+            entries = events
+            cut = truncated
         } else {
-            val held = c.entries.mapNotNullTo(HashSet()) { it.uuid.takeIf(String::isNotEmpty) }
-            entries = c.entries + update.events.filter { it.uuid.isEmpty() || it.uuid !in held }
-            truncated = c.truncated
+            val uuids = held.mapNotNullTo(HashSet()) { it.uuid.takeIf(String::isNotEmpty) }
+            entries = held + events.filter { it.uuid.isEmpty() || it.uuid !in uuids }
+            cut = heldTruncated
         }
         if (entries.size > CAP) {
             entries = entries.takeLast(CAP)
-            truncated = true
+            cut = true
         }
-        val next = c.copy(entries = entries, truncated = truncated, phase = phase)
-        return Replies.confirm(next, update.events, now)
+        return entries to cut
     }
 
     /** List keys: the uuid plus the entry's index among held entries sharing it. */

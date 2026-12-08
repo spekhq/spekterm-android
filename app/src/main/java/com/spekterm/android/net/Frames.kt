@@ -110,6 +110,14 @@ object Frames {
         if (afterUuid != null) put("afterUuid", afterUuid)
     }
 
+    /** A background task's content (`background-task-detail` D1); the resume point of its kind only. */
+    fun tasksWatch(sessionId: String, taskId: String, afterUuid: String?, afterOffset: Long?): JsonObject = buildJsonObject {
+        put("sessionId", sessionId)
+        put("taskId", taskId)
+        if (afterUuid != null) put("afterUuid", afterUuid)
+        if (afterOffset != null) put("afterOffset", afterOffset)
+    }
+
     /** `attachments` only when there are some: an older desktop knows no such key. */
     fun conversationSend(sessionId: String, text: String, attachments: List<String> = emptyList()): JsonObject = buildJsonObject {
         put("sessionId", sessionId)
@@ -349,6 +357,8 @@ data class RemoteError(val code: String, val message: String = "", val detail: J
         const val FILE_GONE = "FILE_GONE"
         const val FILE_CHANGED = "FILE_CHANGED"
         const val NO_IMAGE = "NO_IMAGE"
+        /** `tasks.watch`: the session's process never held the task, it does not open, or its content is not found. */
+        const val NO_TASK = "NO_TASK"
     }
 }
 
@@ -375,6 +385,8 @@ object Operations {
     const val FILES_READ = "files.read"
     const val IMAGES_READ = "images.read"
     const val SET_MODEL = "conversation.setModel"
+    const val TASKS_WATCH = "tasks.watch"
+    const val TASKS_UNWATCH = "tasks.unwatch"
 }
 
 @Serializable
