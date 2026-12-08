@@ -1581,7 +1581,7 @@ repository.
 | An unrequested network change on the emulator with a subagent's screen open | pass: reconnected, `task event=watch kind=agent resume=true` |
 | The conversation screen after `EntryList` was shared | pass: follows new entries; the keyboard opened keeps the newest in view; scrolled up, it stays and "Jump to newest" shows; my replies placed among the entries; a picture the agent read drawn at the end while following |
 | English and 中文（台灣）, light and dark: the expanded item, a shell's screen, a subagent's screen | pass: 「背景執行中：2 個」 with chevrons on the Shell and Subagent rows and 「這是 agent 最後一次回報的狀態。」; titles 「背景 shell」 and 「背景 subagent」; 「由 agent 插入」; monospace output readable in dark |
-| Against a desktop without the operation (rows do not open, the update line shows) | not run live: the installed desktop is not paired with a test device. Covered by `BackgroundTasksTest` only |
+| Against a desktop without the operation (rows do not open, the update line shows) | not run live: the installed desktop is not paired with a test device. Covered by `BackgroundTasksTest` only, which the maintainer accepted for this item |
 | A completed background command's chip followed by its raw `<task-notification>…</task-notification>` text | not a bug: a tap of mine meant for a background row landed on that chip, which opens to its full text by design (`tool-call-display` D11); reading the conversation again closed it. The desktop sends the same entry live and on a full read |
 
 Testing note: the test session's agent refuses a foreground `sleep` of more than a few seconds, so long-running work was
