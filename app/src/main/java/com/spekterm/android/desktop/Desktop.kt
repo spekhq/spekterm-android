@@ -1460,6 +1460,7 @@ object Desktop {
         if (taskUnwatchPending) return
         // A partial overlap: read again from where the output stands (D5); the new watch replaces the old one.
         if (!(v.watchable || (v.rewatch && v.watch.active))) return
+        val replacing = v.watch.active
         val requested = TaskViews.requested(v.copy(watch = Watch.Idle))
         mutableTask.value = requested
         a.scope.launch {
@@ -1468,6 +1469,8 @@ object Desktop {
             val now = mutableTask.value
             if (attached !== a || now == null || !now.isFor(v.sessionId, v.taskId) || now.watch != Watch.Requested) return@launch
             mutableTask.value = TaskViews.answered(now, answer.error?.code)
+            // A refused watch leaves the one it was to replace running on the desktop: stop it.
+            if (answer.error != null && replacing) unwatchTask(mutableTask.value!!)
             if (mutableTask.value?.rewatch == true) reconcileTask()
         }
     }

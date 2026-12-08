@@ -1771,4 +1771,30 @@ class DesktopTest {
         assertEquals(2, desktop.count("tasks.watch"))
         assertEquals(listOf("one"), Desktop.task.value!!.output.shown)
     }
+
+    @Test
+    fun aRefusedReWatchStopsTheWatchItWasToReplace() = runBlocking<Unit> {
+        var watches = 0
+        val desktop = Scripted().apply {
+            withTask({ req, ws ->
+                watches++
+                if (watches == 1) {
+                    ws.send(output(0, 4, "one\\n"))
+                    ws.send(ok(req.id, """{"sessionId":"s1","taskId":"b1","kind":"shell"}"""))
+                } else {
+                    ws.send(err(req.id, "NO_TASK"))
+                }
+            })
+        }
+        connect(desktop, taskOps)
+        withTimeout(5_000) { Desktop.sessions.first { it.current } }
+        Desktop.openTask("t", "s1", "b1", BackgroundTask.Kind.SHELL)
+        Desktop.showTask("t", true)
+        untilTask { it.watch == Watch.Watching && it.output.shown == listOf("one") }
+        // Output past a gap asks for a re-watch, which the desktop refuses.
+        desktop.socket!!.send(output(40, 44, "far\\n"))
+        val v = untilTask { it.end == TaskView.End.UNREADABLE }
+        assertEquals(listOf("one"), v.output.shown)
+        withTimeout(5_000) { while (desktop.count("tasks.unwatch") == 0) delay(20) }
+    }
 }

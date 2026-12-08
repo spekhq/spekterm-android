@@ -172,7 +172,8 @@ String?)`, with a pure reducer like `ConversationReducer`:
   unwatch's answer — but that alone is not enough: **on the phone, answers and events do not keep their order** (an
   answer completes its call on the socket's reader, an event goes through the connection's event channel to
   `Desktop.onEvent`), measured on the emulator (task 1.4: an old watch's output applied after the answer arrived). So
-  the position rule above is what keeps the output whole.
+  the position rule above is what keeps the output whole. A re-watch the desktop refuses leaves the watch it was to replace running
+  there (`remote-protocol.md` §5, `tasks.watch`), so the phone then sends `tasks.unwatch`.
 - **Escape sequences and carriage returns**: `TaskOutput` is a small state machine fed each event's text in order —
   not a per-event function, because test runners write a progress update per `\r` and the desktop's events split them
   anywhere. It removes CSI (`ESC [ … final`), OSC (`ESC ] … BEL|ESC \`) and other two-character `ESC` sequences,
