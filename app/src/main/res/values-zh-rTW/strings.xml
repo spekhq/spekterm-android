@@ -814,4 +814,16 @@
     <string name="quick_reply_restore_title">要還原預設的快速回覆嗎？</string>
     <string name="quick_reply_restore_body">你的清單會換成三句預設句子。</string>
     <string name="quick_reply_restore_confirm">還原</string>
+    <!-- A background task's screen (`background-task-detail`) -->
+    <string name="task_title_agent">背景 subagent</string>
+    <string name="task_title_shell">背景 shell</string>
+    <string name="task_seen_on_computer">背景 subagent 的圖片和檔案請在電腦上看。</string>
+    <string name="task_earlier_not_loaded">更早的內容沒有載入。</string>
+    <string name="task_no_output">還沒有輸出。</string>
+    <string name="task_loading">載入中…</string>
+    <string name="task_not_listed">已不在 agent 最近一次的回報裡，可能已經結束。</string>
+    <string name="task_unreadable">無法從電腦讀取這個工作。</string>
+    <string name="task_not_running">這個 session 沒有在執行。</string>
+    <string name="task_asleep">這個 session 已休眠。</string>
+    <string name="task_closed">這個 session 已關閉。</string>
 </resources>

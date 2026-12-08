@@ -849,4 +849,16 @@
     <string name="quick_reply_restore_title">Restore the default quick replies?</string>
     <string name="quick_reply_restore_body">Your list is replaced by the three default sentences.</string>
     <string name="quick_reply_restore_confirm">Restore</string>
+    <!-- A background task's screen (`background-task-detail`) -->
+    <string name="task_title_agent">Background subagent</string>
+    <string name="task_title_shell">Background shell</string>
+    <string name="task_seen_on_computer">A background subagent\'s pictures and files can be seen on the computer.</string>
+    <string name="task_earlier_not_loaded">Earlier content was not loaded.</string>
+    <string name="task_no_output">No output yet.</string>
+    <string name="task_loading">Loading…</string>
+    <string name="task_not_listed">No longer in the agent\'s last report. It may have finished.</string>
+    <string name="task_unreadable">This task can\'t be read from the computer.</string>
+    <string name="task_not_running">The session is not running.</string>
+    <string name="task_asleep">The session was hibernated.</string>
+    <string name="task_closed">The session was closed.</string>
 </resources>

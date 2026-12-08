@@ -1,5 +1,9 @@
 package com.spekterm.android.ui
 
+import androidx.compose.runtime.remember
+import com.spekterm.android.net.BackgroundTask
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModel
 import com.spekterm.android.R
 import android.widget.Toast
 import android.content.Intent
@@ -64,6 +68,18 @@ private sealed interface Nav {
 @Serializable private data class ConversationRoute(val sessionId: String)
 
 @Serializable private data object StatusRoute
+
+/** A background task's screen: the kind, never the label, which is the agent's text (`background-task-detail` D4). */
+@Serializable private data class TaskRoute(val sessionId: String, val taskId: String, val kind: BackgroundTask.Kind)
+
+/** Drops the open task's content once its screen leaves the back stack, not when it is recreated (D5). */
+internal class TaskHold : ViewModel() {
+    var owner: String? = null
+
+    override fun onCleared() {
+        owner?.let(Desktop::closeTask)
+    }
+}
 
 @Serializable private data object AboutRoute
 
@@ -282,7 +298,13 @@ class MainActivity : ComponentActivity() {
                     onHandoff = { openHandoff(nav, it, replyTo = sessionId) },
                     onOpenSpecFolder = { nav.navigate(OpenSpecFolderRoute(it, sessionId)) },
                     onOpenInbox = { nav.openInbox(it) },
+                    onOpenTask = { nav.navigate(TaskRoute(sessionId, it.id, it.kind)) },
                 )
+            }
+            composable<TaskRoute> { entry ->
+                val route = entry.toRoute<TaskRoute>()
+                remember(entry) { ViewModelProvider(entry)[TaskHold::class.java] }.owner = entry.id
+                TaskScreen(route.sessionId, route.taskId, route.kind, owner = entry.id, onBack = { nav.popBackStack() })
             }
             // A session's handoff, pushed over where it was opened from (`session-relations` design D4).
             composable<HandoffRoute> { entry ->

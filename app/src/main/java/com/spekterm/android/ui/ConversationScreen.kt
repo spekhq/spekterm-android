@@ -698,7 +698,7 @@ private fun CallLine(call: ConversationItems.Call, expanded: Boolean, toggle: ()
     val ctx = LocalToolContext.current
     val list = ctx.list
     // What the call did, by its tool (`tool-call-display` D2).
-    val view = remember(call.tool, call.result, list, ctx.imagesReadable) { ToolView.of(call.tool, call.result, list, ctx.imagesReadable) }
+    val view = remember(call.tool, call.result, list, ctx.imagesReadable, ctx.fromTask) { ToolView.of(call.tool, call.result, list, ctx.imagesReadable, ctx.fromTask) }
     Column(modifier) {
         Row(
             Modifier.fillMaxWidth().toggles(expanded, toggle).padding(vertical = 5.dp),
@@ -785,7 +785,7 @@ private fun RunItem(run: ConversationItems.Run, expanded: Boolean, toggle: () ->
                 if (!expanded) {
                     val ctx = LocalToolContext.current
                     val list = ctx.list
-                    val latest = remember(run.latest.tool, run.latest.result, list, ctx.imagesReadable) { ToolView.of(run.latest.tool, run.latest.result, list, ctx.imagesReadable) }
+                    val latest = remember(run.latest.tool, run.latest.result, list, ctx.imagesReadable, ctx.fromTask) { ToolView.of(run.latest.tool, run.latest.result, list, ctx.imagesReadable, ctx.fromTask) }
                     Text(
                         listOfNotNull(latest.title, summaryOf(latest)).joinToString(" "),
                         style = MaterialTheme.typography.bodySmall,

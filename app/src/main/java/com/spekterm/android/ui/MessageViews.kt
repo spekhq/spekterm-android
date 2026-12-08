@@ -190,7 +190,7 @@ private fun MessageFiles(m: ConversationItems.Message) {
             }
         }
         if (!ctx.canReadFiles) {
-            Text(stringResource(R.string.tool_files_cannot_send), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(if (ctx.fromTask) R.string.task_seen_on_computer else R.string.tool_files_cannot_send), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

@@ -83,7 +83,7 @@ internal fun viewerItems(sources: List<ConversationItems.ViewerSource>): List<Vi
     return sources.flatMap { s ->
         when (s) {
             is ConversationItems.ViewerSource.Call ->
-                picturesOf(s.tool, ToolView.of(s.tool, s.result, ctx.list, ctx.imagesReadable)).map { ViewerItem(it.ref, it.image.size) }
+                picturesOf(s.tool, ToolView.of(s.tool, s.result, ctx.list, ctx.imagesReadable, ctx.fromTask)).map { ViewerItem(it.ref, it.image.size) }
             is ConversationItems.ViewerSource.Lone -> picturesOf(s.result, ctx.imagesReadable).map { ViewerItem(it.ref, it.image.size) }
             is ConversationItems.ViewerSource.Sent -> s.message.files.mapIndexed { i, path -> ViewerItem(SentFileRef(s.message.call!!.id, i, path)) }
         }

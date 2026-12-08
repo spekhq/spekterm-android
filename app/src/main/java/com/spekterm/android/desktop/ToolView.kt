@@ -35,7 +35,7 @@ data class ToolView(
 
     enum class Role { INPUT, OUTPUT, ERROR }
 
-    enum class Note { BACKGROUND, SENT, NOT_SENT, IDLE_ONLY, REPLACE_ALL, DELAY_MINUTES, PICTURES_NEED_DESKTOP }
+    enum class Note { BACKGROUND, SENT, NOT_SENT, IDLE_ONLY, REPLACE_ALL, DELAY_MINUTES, PICTURES_NEED_DESKTOP, SEEN_ON_COMPUTER }
 
     sealed interface Part {
         /**
@@ -82,7 +82,7 @@ data class ToolView(
         private fun firstLine(s: String?): String? = s?.lineSequence()?.map { it.trim() }?.firstOrNull { it.isNotEmpty() }
 
         /** [imagesReadable]: the desktop offers `images.read`; without it no picture is shown (`tool-result-content` D3). */
-        fun of(tool: Entry.Tool, result: Entry.Result?, list: SessionList? = null, imagesReadable: Boolean = false): ToolView {
+        fun of(tool: Entry.Tool, result: Entry.Result?, list: SessionList? = null, imagesReadable: Boolean = false, fromTask: Boolean = false): ToolView {
             val pictures = pictures(result, imagesReadable)
             val title = title(tool.name)
             val input = tool.input
@@ -117,12 +117,18 @@ data class ToolView(
                 "Write" -> ToolView(title, null, path?.let(::fileName), listOfNotNull(path?.let(Part::Path), block(Label.CONTENT, "content")) + failedOnly)
                 "Read" -> {
                     val content = output().map { if (it is Part.Block && it.label == Label.OUTPUT) it.copy(numbered = true) else it }
-                    // An older desktop sends a picture's result as no text at all (design D6).
-                    val older = !imagesReadable && path != null && SentFiles.kind(path) == SentFiles.Kind.IMAGE &&
-                        result != null && !result.error && result.text.isBlank()
+                    // A picture's result has no text: an older desktop sends no picture (design D6), and a background
+                    // subagent's are not read at all (`background-task-detail` D6).
+                    val picture = path != null && SentFiles.kind(path) == SentFiles.Kind.IMAGE && result != null && !result.error && result.text.isBlank()
+                    val note = when {
+                        !picture -> null
+                        fromTask -> Note.SEEN_ON_COMPUTER
+                        !imagesReadable -> Note.PICTURES_NEED_DESKTOP
+                        else -> null
+                    }
                     ToolView(
                         title, null, path?.let { fileName(it) + lines(input) },
-                        listOfNotNull(path?.let(Part::Path), Part.Notice(Note.PICTURES_NEED_DESKTOP).takeIf { older }) + content,
+                        listOfNotNull(path?.let(Part::Path), note?.let(Part::Notice)) + content,
                     )
                 }
                 "Grep", "Glob" -> ToolView(title, null, input.text("pattern"), listOfNotNull(input.text("path")?.let(Part::Path)) + output())

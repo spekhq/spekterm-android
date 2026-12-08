@@ -83,6 +83,11 @@ data class ToolContext(
             SentFileRef.Source.RESULT -> Desktop.readResultImage(s, r.toolUseId, r.index, l, k, p)
         }
     },
+    /**
+     * A background subagent's screen: its results are not the session's conversation's, so no picture or file is read
+     * from the desktop, and what would be read says it can be seen on the computer (`background-task-detail` D6).
+     */
+    val fromTask: Boolean = false,
     /** Puts a command into the session's command field (`run-shell-commands` D6); null where it cannot be run. */
     val runCommand: ((String) -> Unit)? = null,
     val open: (SentFileRef) -> Unit,
@@ -151,7 +156,7 @@ internal fun ToolParts(view: ToolView, callId: String, onRunCommand: ((String) -
 
 /** One labeled part: the label and the text are one node for a screen reader, the label first, read once. */
 @Composable
-private fun PartBlock(label: String, text: String, role: Role, cut: Long?, dollar: Boolean) {
+internal fun PartBlock(label: String, text: String, role: Role, cut: Long?, dollar: Boolean) {
     val colors = MaterialTheme.colorScheme
     val shown = if (dollar) "$ $text" else text
     val description = stringResource(R.string.tool_part_description, label, text)
@@ -272,7 +277,7 @@ private fun FileRows(part: Part.Files, callId: String) {
             }
         }
         part.cutItems?.let { CutLine(stringResource(R.string.tool_cut_items, NumberFormat.getIntegerInstance().format(it))) }
-        if (!ctx.canReadFiles && part.files.isNotEmpty()) CutLine(stringResource(R.string.tool_files_cannot_send))
+        if (!ctx.canReadFiles && part.files.isNotEmpty()) CutLine(stringResource(if (ctx.fromTask) R.string.task_seen_on_computer else R.string.tool_files_cannot_send))
     }
 }
 
@@ -295,6 +300,7 @@ private fun NoteLine(part: Part.Notice) {
         Note.IDLE_ONLY -> stringResource(R.string.tool_note_idle_only)
         Note.REPLACE_ALL -> stringResource(R.string.tool_note_replace_all)
         Note.PICTURES_NEED_DESKTOP -> stringResource(R.string.tool_note_pictures_need_desktop)
+        Note.SEEN_ON_COMPUTER -> stringResource(R.string.task_seen_on_computer)
         Note.DELAY_MINUTES -> part.value?.toIntOrNull()?.let { pluralStringResource(R.plurals.tool_note_delay, it, it) } ?: ""
     }
     if (text.isEmpty()) return
