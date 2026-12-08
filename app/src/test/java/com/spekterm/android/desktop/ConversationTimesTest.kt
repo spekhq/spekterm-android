@@ -116,6 +116,15 @@ class ConversationTimesTest {
     }
 
     @Test
+    fun entriesAloneGiveTheConversationsRows() {
+        // A background subagent's screen lists entries with no replies (`background-task-detail` D6).
+        val entries = listOf(user("u", ms("2026-10-20T08:00:00")), call("c1", 0), result("r1", 0, id = "c1"), call("c2", 0), text("t", ms("2026-10-21T08:00:00")))
+        val c = conversation(*entries.toTypedArray())
+        assertEquals(ConversationTimes.rows(c, 0), ConversationTimes.rows(entries, emptyList(), 0))
+        assertEquals(placed(c), ConversationTimes.place(ConversationTimes.rows(entries, emptyList(), 0), utc))
+    }
+
+    @Test
     fun rowsKeepTheRepliesWhereTheyWereShown() {
         val c = conversation(
             text("a", 0), text("b", 0),

@@ -64,18 +64,21 @@ object ConversationTimes {
      * Shown items in order, settled replies right after the item carrying their anchor (`ui-polish` D7); replies
      * whose anchor is gone first, pending ones at the end.
      */
-    fun rows(c: Conversation, now: Long): List<Line> {
-        val keys = ConversationReducer.keys(c.entries)
+    fun rows(c: Conversation, now: Long): List<Line> = rows(c.entries, c.replies, now) { holding(c, it) }
+
+    /** [rows] over entries and replies alone: a background subagent's screen has entries and no replies. */
+    fun rows(entries: List<Entry>, replies: List<Reply>, now: Long, holding: (Reply) -> Boolean = { false }): List<Line> {
+        val keys = ConversationReducer.keys(entries)
         val known = keys.toSet()
-        fun settled(r: Reply) = r.label(now, holding(c, r)).settled
-        val settled = c.replies.filter(::settled).groupBy { it.anchor?.takeIf { a -> a in known } }
+        fun settled(r: Reply) = r.label(now, holding(r)).settled
+        val settled = replies.filter(::settled).groupBy { it.anchor?.takeIf { a -> a in known } }
         val out = mutableListOf<Line>()
         settled[null]?.forEach { out += Line.Mine(it) }
-        for (shown in ConversationItems.group(c.entries, keys, settled.keys.filterNotNull().toSet())) {
+        for (shown in ConversationItems.group(entries, keys, settled.keys.filterNotNull().toSet())) {
             out += Line.Of(shown)
             for (anchor in shown.anchorsAfter) settled[anchor]?.forEach { out += Line.Mine(it) }
         }
-        c.replies.filter { !settled(it) }.forEach { out += Line.Mine(it) }
+        replies.filter { !settled(it) }.forEach { out += Line.Mine(it) }
         return out
     }
 

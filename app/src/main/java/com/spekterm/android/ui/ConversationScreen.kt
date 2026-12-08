@@ -7,16 +7,13 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.text.format.DateFormat
 import androidx.core.content.ContextCompat
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
-import java.util.Date
 import java.util.Locale
-import java.util.TimeZone
 
 import com.spekterm.android.R
 import androidx.compose.ui.res.pluralStringResource
@@ -41,8 +38,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -57,7 +52,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -71,12 +65,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -114,7 +106,6 @@ import com.spekterm.android.desktop.ConversationReducer
 import com.spekterm.android.desktop.PictureCache
 import com.spekterm.android.desktop.ConversationTimes
 import com.spekterm.android.desktop.ConversationTimes.DayWord
-import com.spekterm.android.desktop.ConversationTimes.Line
 import com.spekterm.android.desktop.ConversationItems.Shown
 import com.spekterm.android.desktop.ModelEffort
 import com.spekterm.android.desktop.Offer
@@ -412,14 +403,14 @@ private fun Dormant(sessionId: String) {
 }
 
 /** Today and the phone's zone, as of the last re-read; [reads] counts them (`conversation-times` D3). */
-private data class Clock(val today: LocalDate, val zone: ZoneId, val reads: Int)
+internal data class Clock(val today: LocalDate, val zone: ZoneId, val reads: Int)
 
 /**
  * The clock the conversation's days and times are read by, re-read when the screen resumes (a delay alone runs late
  * after the phone slept), when the system's date, time or zone changes, and at the next local midnight (D3).
  */
 @Composable
-private fun rememberClock(): Clock {
+internal fun rememberClock(): Clock {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var reads by remember { mutableIntStateOf(0) }
@@ -451,77 +442,24 @@ private fun rememberClock(): Clock {
     return clock
 }
 
+/** The conversation's entries and replies, through the list a task's screen shares (`background-task-detail` D6). */
 @Composable
-private fun Entries(c: Conversation?, modifier: Modifier, panelShows: Int = 0) {
-    if (c == null || (c.entries.isEmpty() && c.replies.isEmpty())) {
-        Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            // Delivered and empty: a new session where nothing has been said yet (design D8).
-            if (c?.phase == Phase.OK) {
-                Text(stringResource(R.string.conversation_empty), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        return
-    }
-    // Labels that change with time ("not in the conversation yet" after 30 s) need a clock while replies wait.
-    val now by produceState(System.currentTimeMillis(), c.replies.isNotEmpty()) {
-        while (c.replies.isNotEmpty()) {
-            value = System.currentTimeMillis()
-            delay(1_000)
-        }
-    }
-    val clock = rememberClock()
-    val list = ConversationTimes.place(ConversationTimes.rows(c, now), clock.zone)
-    // The phone's time format, 12- or 24-hour as it is set, in the clock's zone (D1).
-    val context = LocalContext.current
-    val timeFormat = remember(clock) { DateFormat.getTimeFormat(context).apply { timeZone = TimeZone.getTimeZone(clock.zone) } }
-    val state = rememberLazyListState()
-    val scope = rememberCoroutineScope()
-    // What is open, by item key: a call that becomes a run's first keeps it, and it survives scrolling away (D7).
-    val open = remember(c.sessionId) { mutableStateMapOf<String, Boolean>() }
-    // Follow the newest entry while at the bottom; stay put once the user has scrolled up (design D5).
-    var follow by remember { mutableStateOf(true) }
-    LaunchedEffect(state) {
-        snapshotFlow { state.isScrollInProgress to state.canScrollForward }.collect { (scrolling, more) -> if (scrolling) follow = !more }
-    }
-    val working = c.wait == WaitState.BUSY && c.watch == Watch.Watching
-    // Counted from the list being built: layoutInfo is a frame behind (D7).
-    val count = list.size + if (working) 1 else 0
-    // A growing run keeps its key, so follow the entries and replies themselves.
-    val lastEntry = c.entries.lastOrNull()?.uuid to c.entries.size
-    val lastReply = c.replies.lastOrNull()?.id
-    // An offset past the end is clamped, so an expanded run taller than the screen still shows its newest call.
-    suspend fun toNewest() = state.scrollToItem(count - 1, Int.MAX_VALUE)
-    // A picture that finishes decoding makes its item taller: follow it too (`tool-result-content` D3).
-    var picturesDrawn by remember { mutableIntStateOf(0) }
+internal fun Entries(c: Conversation?, modifier: Modifier, panelShows: Int = 0) {
     // The switch's notes above the composer take room from the list: keep the newest row in view (`session-model-effort` D6).
-    val switchNow = rememberSwitchNow(c.switch)
-    val switchShown = c.switch?.let { listOf(it.id, it.state, it.anyway, it.late(switchNow)) }
-    LaunchedEffect(lastEntry, lastReply, working, panelShows, picturesDrawn, switchShown) { if (follow && count > 0) toNewest() }
-    val pictureDrawn: () -> Unit = remember { { picturesDrawn++ } }
-    Box(modifier.fillMaxWidth()) {
-        CompositionLocalProvider(LocalPictureDrawn provides pictureDrawn) {
-            LazyColumn(Modifier.fillMaxSize(), state = state) {
-                for (item in list) {
-                    when (item) {
-                        // A day's heading stays pinned at the top while its items scroll under it (D5).
-                        is Line.Day -> stickyHeader(key = item.key) { DayHeading(ConversationTimes.dayWord(item.date, clock.today)) }
-                        is Line.Of -> item(key = item.key) { ShownRow(item.shown, open, ConversationTimes.timeOf(item.shown)?.let { timeFormat.format(Date(it)) }) }
-                        is Line.Mine -> item(key = item.key) { ReplyRow(item.reply, now, ConversationTimes.holding(c, item.reply)) }
-                    }
-                }
-                if (working) item(key = "working") { WorkingRow() }
-            }
-        }
-        if (!follow) {
-            SmallFloatingActionButton(
-                onClick = {
-                    follow = true
-                    scope.launch { if (count > 0) toNewest() }
-                },
-                modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-            ) { Icon(SpekIcons.ArrowDown, stringResource(R.string.conversation_jump_to_newest)) }
+    val switchNow = rememberSwitchNow(c?.switch)
+    val switchShown = c?.switch?.let { listOf(it.id, it.state, it.anyway, it.late(switchNow)) }
+    EntryList(
+        listKey = c?.sessionId.orEmpty(),
+        entries = c?.entries.orEmpty(),
+        modifier = modifier,
+        replies = c?.replies.orEmpty(),
+        holding = { r -> c != null && ConversationTimes.holding(c, r) },
+        working = c != null && c.wait == WaitState.BUSY && c.watch == Watch.Watching,
+        followAlso = listOf(panelShows, switchShown),
+    ) {
+        // Delivered and empty: a new session where nothing has been said yet (design D8).
+        if (c?.phase == Phase.OK) {
+            Text(stringResource(R.string.conversation_empty), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -884,7 +822,7 @@ private fun RunStrip(run: ConversationItems.Run, expand: () -> Unit) {
 
 /** The agent works, from the wait state only: nothing here says how far a message got (`conversation-view`). */
 @Composable
-private fun WorkingRow() {
+internal fun WorkingRow() {
     Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = spekColors.working)
         Text(stringResource(R.string.conversation_working), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -907,7 +845,7 @@ internal fun replyLabelText(label: Reply.Label): Int = when (label) {
 }
 
 @Composable
-private fun ReplyRow(reply: Reply, now: Long, holding: Boolean) {
+internal fun ReplyRow(reply: Reply, now: Long, holding: Boolean) {
     val label = reply.label(now, holding)
     val text = stringResource(replyLabelText(label))
     val colors = MaterialTheme.colorScheme

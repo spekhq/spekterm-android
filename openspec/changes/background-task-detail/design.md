@@ -205,9 +205,10 @@ kind, whether it resumed and the error code only, as it does for a conversation'
 
 ### D6. Rendering a subagent: reuse the conversation's list, without replies
 
-`Entries` in `ConversationScreen.kt` becomes `internal fun EntryList(entries: List<Entry>, sessionKey: String,
-replies: …, working: Boolean, …)` in a new `ui/EntryList.kt` with the row composables it needs (`ShownRow` and its
-private helpers) moved alongside, and the conversation screen calls it with its replies; the task screen with none.
+`Entries` in `ConversationScreen.kt` becomes `internal fun EntryList(listKey, entries, modifier, replies, holding,
+working, followAlso, empty)` in a new `ui/EntryList.kt`; the row composables it uses (`ShownRow`, `ReplyRow`,
+`WorkingRow`, `rememberClock`) stay where they are, made `internal`. The conversation screen calls it with its replies;
+the task screen with none.
 `ConversationTimes.rows` gets an overload over `(entries, replies = emptyList())`. Everything a conversation's rows
 obey — plain text for the agent's own input (obligation 18), no remote content in Markdown — holds unchanged, **except
 what is read from the desktop by a result's id**: `images.read` and `files.read` address a call in the session's
