@@ -24,7 +24,10 @@ repository with the protocol this change's design proposes (design D1); this cha
   it sent are not read from the desktop (those reads address the session's own conversation).
 - **A shell's screen**: the command (its label) and its output as monospace plain text, the end of a long output
   first, following new output live while the screen is open; escape sequences are not drawn as text.
-- **Both screens** carry the session's reply bar (as the OpenSpec screens opened from a conversation do), say when
+- **Looking at a task is not looking at the session** (the maintainer's decision, 2026-12-08): the task screens carry
+  no reply bar, and while one is open the session's conversation is not watched, so the session's state is not changed
+  by it — a turn that ends meanwhile still says "Waiting for you". Back returns to the conversation.
+- **Both screens** say when
   the task is no longer in the agent's last report ("it may have finished"), keep what they showed when the
   task ends or the connection drops, and say when older content was not loaded.
 - **Nothing is stored**: a task's content is held in memory while its screen is open, never written to the phone's
@@ -45,9 +48,6 @@ repository with the protocol this change's design proposes (design D1); this cha
 - `background-tasks`: the conversation screen's item lists subagents and shells as rows that open; two new
   requirements say what a subagent's and a shell's screens show, live, and what they say when the task ends, when
   the connection drops and on an older desktop; the label stays plain text.
-- `conversation-reply`: the task screens are among the screens that carry the session's reply bar when opened from
-  its conversation, which also keeps the conversation watched while one is open (`conversation-view`'s watch rule
-  already covers every screen carrying the bar).
 
 ## Impact
 
@@ -59,7 +59,7 @@ repository with the protocol this change's design proposes (design D1); this cha
   code.
 - `ui/`: `BackgroundTasks.kt` rows become clickable for openable tasks; a new `ui/TaskScreen.kt`; the conversation's
   entry list (`Entries` and the row composables in `ConversationScreen.kt`) made reusable for a list without replies;
-  a navigation route in `MainActivity.kt` that carries the reply bar (`reply-from-other-screens`).
+  a navigation route in `MainActivity.kt`, without a reply bar.
 - `res/values`, `res/values-zh-rTW`: the screens' strings.
 - README (what the background item does); JVM tests; Compose UI tests on the emulator; screenshots on the Pixel_9
   emulator against a spekterm desktop started from source with the desktop's half; a real-use check on the phone.

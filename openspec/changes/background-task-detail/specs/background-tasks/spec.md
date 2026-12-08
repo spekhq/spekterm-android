@@ -54,7 +54,9 @@ them open. While the connection is paused or down, no task SHALL open and the it
 ### Requirement: Open a background task
 
 Opening a background subagent or shell from the conversation screen SHALL show a screen for that task, titled by its
-kind, with its label as plain text, carrying the session's reply bar (`conversation-reply`). The app SHALL ask the
+kind, with its label as plain text. Reading a task SHALL NOT count as looking at the session: the task's screen
+SHALL carry no reply bar and SHALL NOT keep the session's conversation watched, so the session's state is the same as
+if the user had left the conversation. The app SHALL ask the
 desktop for the task's content by the session and the task alone, never by a location. While the screen is visible
 the app SHALL follow the task's content as the desktop sends it, and SHALL stop asking for it within a second once
 the screen is no longer visible; when it becomes visible again, or the connection returns while it is visible, the
@@ -80,8 +82,20 @@ label or content.
 #### Scenario: Opening a running shell
 
 - **WHEN** the user taps a background shell running a test suite in the expanded item
-- **THEN** a screen titled as a background shell opens with the command under the title, the output so far, and the
-  session's reply bar at the bottom
+- **THEN** a screen titled as a background shell opens with the command under the title and the output so far, with
+  no reply bar
+
+#### Scenario: The agent finishes while a task is open
+
+- **WHEN** a background shell's screen is open, nobody looks at the session on the desktop, and the session's agent
+  ends its turn
+- **THEN** the session's row says "Waiting for you", as if the user had left the conversation
+
+#### Scenario: An idle session stays as it was
+
+- **WHEN** the user opens a background subagent of a session that is idle · running in background and reads it for a
+  minute
+- **THEN** the session is still idle · running in background
 
 #### Scenario: The task ends while open
 
@@ -128,8 +142,7 @@ A background subagent's screen SHALL show the subagent's conversation as the des
 its text, its thinking, its tool calls and their results — with the conversation screen's rows, tool-call views, day
 headings and times, under the same rules for plain text and remote content (`conversation-view`,
 `tool-call-display`), newest at the bottom, following new entries while the user is at the bottom. It SHALL be
-read-only: it SHALL NOT hold a composer of its own beyond the session's reply bar, which replies to the session, not
-to the subagent. Every message the subagent received SHALL be shown as context the user did not type, whatever the
+read-only: it SHALL NOT hold a composer. Every message the subagent received SHALL be shown as context the user did not type, whatever the
 desktop marks it. Pictures in the subagent's tool results SHALL NOT be shown, and files it sent SHALL be listed
 without opening, each saying that a background subagent's pictures and files can be seen on the computer — never
 that the desktop is too old or cannot send them; a command it ran SHALL NOT be offered to put into

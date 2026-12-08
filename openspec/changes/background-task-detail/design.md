@@ -47,7 +47,7 @@ a subagent's conversation, a shell's output — following it live while open; th
 desktop in a form it can accept under its rules; an older desktop handled with a clear word.
 
 **Non-Goals:** stopping or answering a task from its screen (a subagent's permission prompt is the session's prompt,
-answered from the reply bar as today); opening a task from the session list's row; a task of kind `other` or
+answered from the conversation as today); replying to the session from a task's screen; opening a task from the session list's row; a task of kind `other` or
 `monitor`; a task's content after the session's process ended; storing any of it; showing the desktop's own view of
 background tasks (the desktop shows none today).
 
@@ -95,7 +95,9 @@ and the phone's net layer follows what it finally states (task 1.1 is written ag
   `"closed"`, `"window"`) plus `"gone"` (the content went away). **A task that finishes does not end the watch**: its
   output or transcript stays readable while the session runs, and its final lines are the point of looking.
 - **One task watch per connection**, independent of `conversation.watch` (both may be held at once). Watching a task
-  is **not** looking at the session (`seen`): the reply bar's conversation watch is.
+  is **not** looking at the session (`seen`), by the maintainer's decision (2026-12-08): reading a task leaves the
+  session's state as it was. It **does** count as the session being in use for hibernation, as a conversation watch
+  does (a session is not put to sleep under a user reading its task); the hand-off asks for that split.
 - **Errors**: `NOT_FOUND` (no such session or not running), `NO_TASK` (never held by this process, or a kind that
   does not open, or its content not found), `NO_CONVERSATION` (a shell session).
 - **Events may arrive before the answer**, as a conversation's do; the phone applies them (`DesktopTest`'s
@@ -106,7 +108,7 @@ and the phone's net layer follows what it finally states (task 1.1 is written ag
 every device, and spekterm limited the field to three for that reason. (b) **A one-shot read** (`tasks.read`) —
 rejected as the only form: a subagent's progress and a running test are what the user opens it for, and the desktop
 already follows transcripts for `conversation.watch`. (c) **Reusing `conversation.watch` with a task id** — rejected:
-one conversation watch per connection, and the reply bar's watch of the parent must stay.
+one conversation watch per connection, and a conversation watch counts as looking, which a task must not.
 
 ### D2. What the user sees: a subagent's conversation, a shell's tail — both live
 
@@ -129,12 +131,19 @@ an offered operation (obligation 8) is kept, and the user knows why nothing open
 rows do not open and no extra line is shown (the screen already says the connection's state), and the line waits
 for a connection's `operations` — so it never shows at start, before the first `hello` answer.
 
-### D4. The task screen: one route, two bodies, the reply bar
+### D4. The task screen: one route, two bodies, no reply bar
 
 `TaskRoute(sessionId, taskId, kind)` in `MainActivity.kt` (the kind, not the label, in the route: the label is the
-agent's text and stays out of saved state), opened from the conversation screen, carrying
-`ReplyTarget(sessionId, …)` as the OpenSpec routes do, so the session's bar is at its bottom and its conversation
-watch and focus are kept (`reply-from-other-screens` D3). The top bar: the task's kind as the title
+agent's text and stays out of saved state), opened from the conversation screen, **without** a `ReplyTarget`. The
+maintainer decided (2026-12-08) that reading a task must not count as looking at the session; a reply bar holds the
+session's focus and conversation watch (`reply-from-other-screens` D3), and a conversation watch is what the desktop
+counts as looking (`seen`). So the task screen takes no focus: once it covers the conversation, the conversation's
+watch ends after the usual linger (`conversation-view`, "Watch only while on screen" — the task screen is neither the
+conversation nor a screen carrying its bar), and returns when the user goes back. A turn that ends while a task is on
+screen is therefore "Waiting for you", and a session already seen stays as it was (idle · running in background).
+Replying means going back, one tap. *Alternative:* a reply bar with a conversation watch that does not count as
+looking — rejected for now: it needs another flag on `conversation.watch` from the desktop, for a convenience the
+maintainer did not ask for. The top bar: the task's kind as the title
 ("Background subagent" / "Background shell"), its label under it (plain text, one line, ellipsis, whole in
 semantics), back to the conversation.
 
