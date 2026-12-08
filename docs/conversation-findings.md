@@ -1540,3 +1540,49 @@ maintainer tapped Pair. Log: `attempt … source=pair` then `authenticated addre
 list, then conversations watched and unwatched four times and one reply sent (`send outcome=Submitted`). The
 maintainer used it for real: "測試沒問題" — pass (maintainer). No screenshot: the Play build was in front when the
 evidence was collected, and the phone is not driven while in use.
+
+## A background task's screen (`background-task-detail`)
+
+### The suites
+
+2026-12-09, after the fixes below: `./gradlew testDebugUnitTest` 724, all pass; `connectedDebugAndroidTest` on the
+`Pixel_9` AVD alone (`ANDROID_SERIAL=emulator-5554`), the `ui` package: 167, all pass — among them `TaskScreenTest` (11),
+`BackgroundTasksTest` (9) and `EntryListTest`'s new case. The suites also found one bug before any live run: output of
+a watch already left, arriving between its unwatch and the unwatch's answer, was applied to the new watch (a control
+group with the fake desktop's events reordered turned it red); a new watch now waits for the unwatch's answer, and a
+gap in the output is read again from the last position instead of replacing what is shown.
+
+### End to end on the emulator against the dev desktop (task 3.2)
+
+2026-12-09, until 01:50 (+08:00), the `Pixel_9` AVD with this change's debug build, paired by a link cut to 10.0.2.2
+with the dev desktop started from source (spekterm `12b6d20` with `remote-background-task-detail` applied and
+uncommitted, port 47616, CDP 9411). Test session: one `spekterm-android` session I started and drove from the phone
+with replies asking the agent to start background shells (a fake colored test run of 90 cases over about three
+minutes; a `while true; do date; sleep 1; done` loop; tickers printing the time every second) and background
+subagents running a 20-second step script between commands. The desktop's window never showed the session; its
+attention was read from the desktop (`workspace.wait.list()` over CDP). Driven over adb; screenshots kept outside the
+repository.
+
+| What | Outcome |
+|---|---|
+| The first live open of a shell | **fail, fixed** (`bd1b11b`): "Loading…" forever. The service forwards only the event kinds it knows to the desktop state, and the three task kinds were not among them; the unit tests feed the state directly and missed it. Added, with `EventRouteTest` |
+| A shell's label under the title | **fail, fixed** (`bd1b11b`): the label was also shown as `$ Print the date every second` above the output, but the desktop's label is often the agent's description of the command, not the command. Now in the top bar only (design D7 and the spec say so) |
+| The colored test run, open while it runs | pass: colors stripped, the `running 44/90` progress line kept as one line rewritten in place, new cases arriving at the end |
+| Airplane mode for 25 s with the shell open, then off | pass: "Not connected to the desktop." over the kept output; two reconnects, each `task event=watch kind=shell resume=true`; cases 42–89 once each, in order |
+| The test run ending with its screen open, then the agent's next turn ending | pass: `[exited with code 0]` once, then "No longer in the agent's last report. It may have finished."; the output kept |
+| A subagent open while it works | pass: its prompt as "Injected by the agent" (twice: the prompt and the agent's own context), its Bash calls and sentences arriving live, no reply bar |
+| Back and forth to a subagent | pass: back to the conversation (`conversation event=watch resume=true`), into the subagent again (`task event=watch kind=agent resume=false`, a fresh read): steps 1–6 once each |
+| The subagent ending with its screen open | **fail, fixed** (`f649ab0`): the "no longer in the last report" note appeared above the entries and shrank the list after it had scrolled to the end, cutting off the newest entry. A following list now scrolls to the newest again when its height changes (also the keyboard on the conversation screen); `EntryListTest` reproduces it first |
+| The session hibernated from the desktop with a subagent's screen open | pass: `task event=ended kind=agent reason=hibernated`; "The session was hibernated." above the kept entries; no watch sent again |
+| A shell that finished before the tap | pass: its row was still listed when tapped about 15 s after its end; the whole output and `[exited with code 0]`, then the not-listed note. (A shell that ends within a few seconds is gone from the agent's report before it can be tapped: not reproducible that way) |
+| The agent's turn ending while a shell's screen is open | pass: the desktop's attention went to `waiting` ("Waiting for you") and stayed; back on the conversation screen it went to `idle` |
+| A shell's screen open for a minute on an idle · running in background session | pass: `idleBackground` throughout. With a background subagent instead, the desktop reports the session `working` the whole time the subagent runs, so "idle · running in background" with a subagent does not occur there; a subagent's screen open while the agent's turn ended left it `waiting` |
+| Airplane mode for a minute with a shell's screen open, set 20 s before the shell's end; the shell ended and the agent's turn ended while away | pass: after reconnecting, lines 100–120 and `[exited with code 0]` once, no line twice |
+| An unrequested network change on the emulator with a subagent's screen open | pass: reconnected, `task event=watch kind=agent resume=true` |
+| The conversation screen after `EntryList` was shared | pass: follows new entries; the keyboard opened keeps the newest in view; scrolled up, it stays and "Jump to newest" shows; my replies placed among the entries; a picture the agent read drawn at the end while following |
+| English and 中文（台灣）, light and dark: the expanded item, a shell's screen, a subagent's screen | pass: 「背景執行中：2 個」 with chevrons on the Shell and Subagent rows and 「這是 agent 最後一次回報的狀態。」; titles 「背景 shell」 and 「背景 subagent」; 「由 agent 插入」; monospace output readable in dark |
+| Against a desktop without the operation (rows do not open, the update line shows) | not run live: the installed desktop is not paired with a test device. Covered by `BackgroundTasksTest` only |
+| Seen once, not this change's | a completed background command's chip was followed by its raw `<task-notification>…</task-notification>` text while the conversation was watched live; after the conversation was read again the raw text was gone. Passed to the desktop's session (its event projection had uncommitted changes) |
+
+Testing note: the test session's agent refuses a foreground `sleep` of more than a few seconds, so long-running work was
+put in small scripts the agent called.
