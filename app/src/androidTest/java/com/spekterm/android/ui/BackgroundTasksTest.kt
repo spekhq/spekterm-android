@@ -12,6 +12,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
+import org.junit.Assert.assertFalse
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -42,11 +47,17 @@ class BackgroundTasksTest {
     )
 
     /** Laid out as the screen is: the item, the entries' weight, a prompt card, the composer, in a 500 dp column. */
-    private fun show(tasks: List<BackgroundTask>, open: Boolean = false) {
+    private fun show(
+        tasks: List<BackgroundTask>,
+        open: Boolean = false,
+        canOpen: Boolean = false,
+        updateNeeded: Boolean = false,
+        onOpen: (BackgroundTask) -> Unit = {},
+    ) {
         compose.setContent {
             var expanded by remember { mutableStateOf(open) }
             Column(Modifier.fillMaxWidth().height(500.dp)) {
-                BackgroundTasks(tasks, expanded, { expanded = !expanded }, 125.dp)
+                BackgroundTasks(tasks, expanded, { expanded = !expanded }, 125.dp, canOpen = canOpen, updateNeeded = updateNeeded, onOpen = onOpen)
                 Box(Modifier.fillMaxWidth().weight(1f).testTag("entries"))
                 Box(Modifier.fillMaxWidth().height(160.dp).testTag("card"))
                 Box(Modifier.fillMaxWidth().height(56.dp).testTag("composer"))
@@ -94,5 +105,58 @@ class BackgroundTasksTest {
         assertEquals(56.dp.value, compose.onNodeWithTag("composer").assertIsDisplayed().getBoundsInRoot().height.value, 0.5f)
         assertTrue(compose.onNodeWithTag("entries").getBoundsInRoot().height > 0.dp)
         compose.onNodeWithText("task 19").performScrollTo().assertIsDisplayed()
+    }
+
+    // ---- Opening a subagent or a shell (`background-task-detail` 2.2) ----
+
+    private val openable = listOf(
+        BackgroundTask("a", BackgroundTask.Kind.AGENT, "Probe agent"),
+        BackgroundTask("s", BackgroundTask.Kind.SHELL, "npm test"),
+        BackgroundTask("o", BackgroundTask.Kind.OTHER, "something else"),
+    )
+
+    private fun hasRole(role: Role) = SemanticsMatcher.expectValue(SemanticsProperties.Role, role)
+
+    private fun clickable(label: String) = compose.onAllNodes(hasClickAction() and hasText(label)).fetchSemanticsNodes().isNotEmpty()
+
+    @Test
+    fun withTheOperationASubagentAndAShellAreButtonsAndOthersAreNot() {
+        show(openable, open = true, canOpen = true)
+        for (label in listOf("Probe agent", "npm test")) {
+            compose.onNode(hasClickAction() and hasRole(Role.Button) and hasText(label)).performScrollTo().assertIsDisplayed()
+        }
+        assertFalse(clickable("something else"))
+        compose.onNodeWithText("Update spekterm on the computer to open these.").assertDoesNotExist()
+    }
+
+    @Test
+    fun tappingTheShellOpensIt() {
+        var opened: BackgroundTask? = null
+        show(openable, open = true, canOpen = true, onOpen = { opened = it })
+        compose.onNode(hasClickAction() and hasText("npm test")).performClick()
+        assertEquals("s", opened?.id)
+    }
+
+    @Test
+    fun withoutTheOperationNothingOpensAndTheNoteSaysToUpdate() {
+        show(openable, open = true, updateNeeded = true)
+        assertFalse(clickable("Probe agent"))
+        assertFalse(clickable("npm test"))
+        compose.onNodeWithText("Update spekterm on the computer to open these.").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun disconnectedNothingOpensAndNoUpdateLine() {
+        show(openable, open = true)
+        assertFalse(clickable("Probe agent"))
+        assertFalse(clickable("npm test"))
+        compose.onNodeWithText("Update spekterm on the computer to open these.").assertDoesNotExist()
+    }
+
+    @Test
+    fun anOpenableRowIsAtLeast48dpTall() {
+        show(listOf(BackgroundTask("s", BackgroundTask.Kind.SHELL, "ls")), open = true, canOpen = true)
+        val height = compose.onNode(hasClickAction() and hasText("ls")).getBoundsInRoot().height
+        assertTrue("height $height", height >= 48.dp)
     }
 }

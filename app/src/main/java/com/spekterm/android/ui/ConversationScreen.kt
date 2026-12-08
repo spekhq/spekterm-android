@@ -131,6 +131,7 @@ import com.spekterm.android.desktop.SkillInsert
 import com.spekterm.android.desktop.SlashQuery
 import com.spekterm.android.desktop.ToolView
 import com.spekterm.android.desktop.Watch
+import com.spekterm.android.net.BackgroundTask
 import com.spekterm.android.net.Entry
 import com.spekterm.android.net.Operations
 import com.spekterm.android.net.Origin
@@ -159,6 +160,7 @@ fun ConversationScreen(
     onHandoff: (String) -> Unit,
     onOpenSpecFolder: (String) -> Unit,
     onOpenInbox: (String) -> Unit,
+    onOpenTask: (BackgroundTask) -> Unit = {},
 ) {
     val context = LocalContext.current
     val sessions by Desktop.sessions.collectAsStateWithLifecycle()
@@ -271,7 +273,14 @@ fun ConversationScreen(
                         if (screen == Screen.Content && c != null) ContentNotices(c)
                         // From the last list held, as the close offer is (`background-tasks` D4).
                         val background = session?.let { SessionsView.background(it) }.orEmpty()
-                        if (background.isNotEmpty()) BackgroundTasks(background, backgroundOpen, { backgroundOpen = !backgroundOpen }, backgroundMax)
+                        if (background.isNotEmpty()) {
+                            // A subagent or a shell opens its screen while connected to a desktop that offers it (`background-task-detail` D3).
+                            val reads = Operations.TASKS_WATCH in operations
+                            BackgroundTasks(
+                                background, backgroundOpen, { backgroundOpen = !backgroundOpen }, backgroundMax,
+                                canOpen = connected && reads, updateNeeded = connected && !reads, onOpen = onOpenTask,
+                            )
+                        }
                         CompositionLocalProvider(LocalToolContext provides toolContext) {
                             Entries(c, Modifier.weight(1f), panelShows)
                         }

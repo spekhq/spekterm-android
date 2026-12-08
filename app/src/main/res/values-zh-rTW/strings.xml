@@ -573,6 +573,8 @@
     <string name="background_kind_monitor">Monitor</string>
     <string name="background_kind_other">其他</string>
     <string name="background_note">這是 agent 最後一次回報的狀態。</string>
+    <string name="background_open">打開</string>
+    <string name="background_update_to_open">電腦上的 spekterm 更新後就能點開這些工作。</string>
 
     <!-- inbox -->
     <string name="inbox_title">收件匣</string>

@@ -1,5 +1,6 @@
 package com.spekterm.android.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -30,9 +32,22 @@ import com.spekterm.android.net.BackgroundTask
  * The work a session's agent runs in the background, at the top of its conversation (`background-tasks` D4): one line
  * that says how much, and, expanded, each task in the desktop's order within at most [maxHeight], scrolling past it, so
  * the cards and the composer below always keep their place. Labels are plain text (D5).
+ *
+ * With [canOpen] — the desktop offers reading a task and the connection is up — a subagent or a shell is a button that
+ * opens its screen through [onOpen]; with [updateNeeded] — connected to a desktop that does not offer it — the note
+ * says updating spekterm lets them open (`background-task-detail` D3).
  */
 @Composable
-internal fun BackgroundTasks(tasks: List<BackgroundTask>, expanded: Boolean, onToggle: () -> Unit, maxHeight: Dp, modifier: Modifier = Modifier) {
+internal fun BackgroundTasks(
+    tasks: List<BackgroundTask>,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    maxHeight: Dp,
+    modifier: Modifier = Modifier,
+    canOpen: Boolean = false,
+    updateNeeded: Boolean = false,
+    onOpen: (BackgroundTask) -> Unit = {},
+) {
     val colors = MaterialTheme.colorScheme
     Column(modifier.fillMaxWidth().testTag(BACKGROUND_TAG)) {
         Row(
@@ -61,14 +76,27 @@ internal fun BackgroundTasks(tasks: List<BackgroundTask>, expanded: Boolean, onT
                     .padding(start = 34.dp, end = 12.dp, bottom = 8.dp)
                     .testTag(BACKGROUND_LIST_TAG),
             ) {
+                val openLabel = stringResource(R.string.background_open)
                 for (task in tasks) {
-                    Column(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-                        Text(stringResource(SessionsView.backgroundKind(task.kind)), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
-                        // As written, as plain text: no link, no markdown (obligation 15).
-                        task.label?.let { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 4, overflow = TextOverflow.Ellipsis) }
+                    val opens = canOpen && SessionsView.opens(task)
+                    val row = if (opens) {
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClickLabel = openLabel, role = Role.Button) { onOpen(task) }
+                    } else {
+                        Modifier.fillMaxWidth()
+                    }
+                    Row(row.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(SessionsView.backgroundKind(task.kind)), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                            // As written, as plain text: no link, no markdown (obligation 15).
+                            task.label?.let { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 4, overflow = TextOverflow.Ellipsis) }
+                        }
+                        if (opens) Icon(SpekIcons.ChevronRight, null, Modifier.padding(start = 8.dp).size(18.dp), tint = colors.onSurfaceVariant)
                     }
                 }
                 Text(stringResource(R.string.background_note), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                if (updateNeeded) {
+                    Text(stringResource(R.string.background_update_to_open), Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                }
             }
         }
         HorizontalDivider(color = colors.outlineVariant)

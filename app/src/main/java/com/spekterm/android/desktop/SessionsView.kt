@@ -182,6 +182,9 @@ object SessionsView {
     }
 
     /** A task's kind as a word, for the conversation screen's list (D4). */
+    /** A background subagent or shell opens its screen; other kinds do not (`background-task-detail` D3). */
+    fun opens(task: BackgroundTask): Boolean = task.kind == BackgroundTask.Kind.AGENT || task.kind == BackgroundTask.Kind.SHELL
+
     fun backgroundKind(kind: BackgroundTask.Kind): Int = when (kind) {
         BackgroundTask.Kind.AGENT -> R.string.background_kind_agent
         BackgroundTask.Kind.SHELL -> R.string.background_kind_shell
