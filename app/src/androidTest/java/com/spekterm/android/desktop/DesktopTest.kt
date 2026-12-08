@@ -1,6 +1,7 @@
 package com.spekterm.android.desktop
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.spekterm.android.net.BackgroundTask
 import com.spekterm.android.net.Fixture
 import com.spekterm.android.net.Frames
 import com.spekterm.android.net.Operations
@@ -1612,5 +1613,162 @@ class DesktopTest {
         } finally {
             Desktop.log = previous
         }
+    }
+
+    // ---- A background task's content (`background-task-detail` 1.4) ----
+
+    private val taskOps = setOf(Operations.TASKS_WATCH, Operations.TASKS_UNWATCH)
+
+    private fun taskList(window: Boolean = true) =
+        """{"window":$window,"folders":[],"sessions":[{"id":"s1","folderId":null,"target":"claude","label":"A","running":true,"wait":"ready","background":[{"id":"b1","kind":"shell","label":"npm test"}]}]}"""
+
+    private fun output(offset: Int, next: Int, data: String, taskId: String = "b1", reset: Boolean = false) =
+        evt("tasks.output", """{"sessionId":"s1","taskId":"$taskId","offset":$offset,"next":$next,"data":"$data","truncated":false,"reset":$reset}""")
+
+    private suspend fun untilTask(predicate: (TaskView) -> Boolean): TaskView =
+        withTimeout(5_000) { Desktop.task.first { it != null && predicate(it) }!! }
+
+    /** A desktop that lists a background shell; [onTaskWatch] answers each `tasks.watch`, [onTaskUnwatch] each unwatch. */
+    private fun Scripted.withTask(
+        onTaskWatch: (Scripted.Req, WebSocket) -> Unit,
+        onTaskUnwatch: (Scripted.Req, WebSocket) -> Unit = { req, ws -> ws.send(ok(req.id, "{}")) },
+    ) {
+        handle = { req, ws ->
+            when (req.method) {
+                "sessions.list" -> ws.send(ok(req.id, taskList()))
+                "conversation.watch" -> { ws.send(wait("ready")); ws.send(update(user("u1", "hi"), reset = true)); ws.send(ok(req.id, """{"sessionId":"s1"}""")) }
+                "tasks.watch" -> onTaskWatch(req, ws)
+                "tasks.unwatch" -> onTaskUnwatch(req, ws)
+                else -> ws.send(ok(req.id, "{}"))
+            }
+        }
+    }
+
+    private fun Scripted.Req.afterOffset(): Long? = (params["afterOffset"] as? JsonPrimitive)?.content?.toLong()
+
+    @Test
+    fun aTaskWatchOpensResumesAndLeavesWithoutTheConversation() = runBlocking<Unit> {
+        val logged = CopyOnWriteArrayList<String>()
+        val previous = Desktop.log
+        Desktop.log = { kind, fields -> logged += "$kind ${fields.joinToString(" ") { "${it.first}=${it.second}" }}" }
+        try {
+            val first = Scripted().apply {
+                withTask({ req, ws ->
+                    // Sent before the answer: applied.
+                    ws.send(output(0, 4, "one\\n"))
+                    ws.send(ok(req.id, """{"sessionId":"s1","taskId":"b1","kind":"shell"}"""))
+                })
+            }
+            val connection = connect(first, taskOps)
+            Desktop.focus("c", "s1")
+            until { it.watch == Watch.Watching }
+            Desktop.openTask("t", "s1", "b1", BackgroundTask.Kind.SHELL)
+            Desktop.showTask("t", true)
+            // The conversation's screen is covered: its watch goes after the linger, the task's stays.
+            Desktop.unfocus("c")
+            var v = untilTask { it.watch == Watch.Watching && it.output.shown == listOf("one") }
+            assertEquals("npm test", v.label)
+            val firstWatch = first.requests.first { it.method == "tasks.watch" }
+            assertEquals("b1", (firstWatch.params["taskId"] as JsonPrimitive).content)
+            assertNull(firstWatch.afterOffset())
+            // Another task's output is dropped.
+            first.socket!!.send(output(4, 8, "xxx\\n", taskId = "b2"))
+            first.socket!!.send(output(4, 8, "two\\n"))
+            untilTask { it.output.shown == listOf("one", "two") }
+            withTimeout(5_000) { while (first.count("conversation.unwatch") == 0) delay(50) }
+            assertEquals(Watch.Watching, Desktop.task.value!!.watch)
+
+            connection.cancel()
+            untilTask { it.watch == Watch.Idle }
+            val second = Scripted().apply {
+                withTask({ req, ws ->
+                    ws.send(output(8, 14, "three\\n"))
+                    ws.send(ok(req.id, """{"sessionId":"s1","taskId":"b1","kind":"shell"}"""))
+                })
+            }
+            connect(second, taskOps)
+            v = untilTask { it.watch == Watch.Watching && it.output.shown.size == 3 }
+            assertEquals(8L, second.requests.first { it.method == "tasks.watch" }.afterOffset())
+            assertEquals(listOf("one", "two", "three"), v.output.shown)
+            assertEquals(0, second.count("conversation.watch"))
+
+            Desktop.showTask("t", false)
+            withTimeout(5_000) { while (second.count("tasks.unwatch") == 0) delay(50) }
+            val tasks = logged.filter { it.startsWith("TASK") }
+            assertTrue(tasks.toString(), tasks.any { "event=watch" in it && "resume=true" in it })
+            assertTrue(tasks.toString(), tasks.none { "npm test" in it || "one" in it || "three" in it })
+        } finally {
+            Desktop.log = previous
+        }
+    }
+
+    @Test
+    fun withoutTheOperationNoTaskWatchIsSent() = runBlocking<Unit> {
+        val desktop = Scripted().apply { withTask({ req, ws -> ws.send(ok(req.id, "{}")) }) }
+        connect(desktop)
+        withTimeout(5_000) { Desktop.sessions.first { it.current } }
+        Desktop.openTask("t", "s1", "b1", BackgroundTask.Kind.SHELL)
+        Desktop.showTask("t", true)
+        delay(500)
+        assertEquals(0, desktop.count("tasks.watch"))
+    }
+
+    @Test
+    fun oldOutputBetweenAnUnwatchAndItsAnswerIsDropped() = runBlocking<Unit> {
+        var watches = 0
+        val desktop = Scripted().apply {
+            withTask(
+                onTaskWatch = { req, ws ->
+                    watches++
+                    if (watches == 1) ws.send(output(0, 4, "one\\n")) else ws.send(output(4, 8, "two\\n"))
+                    ws.send(ok(req.id, """{"sessionId":"s1","taskId":"b1","kind":"shell"}"""))
+                },
+                onTaskUnwatch = { req, ws ->
+                    // The old watch's output still in flight, arriving after the phone could have sent a new watch.
+                    Thread.sleep(300)
+                    ws.send(output(4, 8, "two\\n"))
+                    ws.send(output(8, 12, "six\\n"))
+                    ws.send(ok(req.id, "{}"))
+                },
+            )
+        }
+        connect(desktop, taskOps)
+        withTimeout(5_000) { Desktop.sessions.first { it.current } }
+        Desktop.openTask("t", "s1", "b1", BackgroundTask.Kind.SHELL)
+        Desktop.showTask("t", true)
+        untilTask { it.output.shown == listOf("one") }
+        Desktop.showTask("t", false)
+        withTimeout(5_000) { while (desktop.count("tasks.unwatch") == 0) delay(20) }
+        Desktop.showTask("t", true)
+        val v = try { untilTask { it.watch == Watch.Watching && it.output.shown.size == 2 } } catch (e: Exception) { throw AssertionError("requests=${desktop.requests.map { it.method + it.params }} task=${Desktop.task.value}") }
+        assertEquals(listOf("one", "two"), v.output.shown)
+        assertFalse(v.truncated)
+        assertEquals(4L, desktop.requests.last { it.method == "tasks.watch" }.afterOffset())
+    }
+
+    @Test
+    fun aWindowEndingReadsAgainWithTheWindowAndASleepDoesNot() = runBlocking<Unit> {
+        val desktop = Scripted().apply {
+            withTask({ req, ws ->
+                ws.send(output(0, 4, "one\\n"))
+                ws.send(ok(req.id, """{"sessionId":"s1","taskId":"b1","kind":"shell"}"""))
+            })
+        }
+        connect(desktop, taskOps)
+        withTimeout(5_000) { Desktop.sessions.first { it.current } }
+        Desktop.openTask("t", "s1", "b1", BackgroundTask.Kind.SHELL)
+        Desktop.showTask("t", true)
+        untilTask { it.watch == Watch.Watching }
+        desktop.socket!!.send(evt("tasks.ended", """{"sessionId":"s1","taskId":"b1","reason":"window"}"""))
+        untilTask { it.end == TaskView.End.WINDOW }
+        desktop.socket!!.send(evt("sessions.changed", taskList()))
+        withTimeout(5_000) { while (desktop.count("tasks.watch") < 2) delay(20) }
+        untilTask { it.watch == Watch.Watching && it.end == null }
+        desktop.socket!!.send(evt("tasks.ended", """{"sessionId":"s1","taskId":"b1","reason":"hibernated"}"""))
+        untilTask { it.end == TaskView.End.ASLEEP }
+        desktop.socket!!.send(evt("sessions.changed", taskList()))
+        delay(500)
+        assertEquals(2, desktop.count("tasks.watch"))
+        assertEquals(listOf("one"), Desktop.task.value!!.output.shown)
     }
 }

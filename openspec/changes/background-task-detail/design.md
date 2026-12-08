@@ -165,12 +165,14 @@ String?)`, with a pure reducer like `ConversationReducer`:
   and `truncated` becomes true. The bound keeps a dev server's endless log from growing the phone's memory; the desktop
   sends only the last 64 KiB on open and on a resume far behind, so the bound is reached only by watching for long.
   An event is applied by its byte positions: one whose `offset` equals the last `next` appends; one whose range was
-  already applied is skipped; `reset` replaces; an `offset` past the last `next` (a gap) replaces and marks
-  `truncated`; **a partial overlap** (`offset` < last `next` < `next`) is dropped and the watch is sent again from the
-  last `next`, never replacing what is shown. The resume point is the last `next`, never a length computed from text.
-  A partial overlap should not happen: a new task watch on a connection that just sent `tasks.unwatch` waits for the
-  unwatch's answer and drops task events arriving before it (one WebSocket keeps order, so the old watch's events in
-  flight arrive before that answer), unlike the conversation's unwatch, which does not wait and relies on `uuid`s.
+  already applied is skipped; `reset` replaces; **a gap or a partial overlap** (any other `offset`) is dropped and the
+  watch is sent again from the last `next`, never replacing what is shown. The resume point is the last `next`, never
+  a length computed from text. A desktop never leaves a gap within one watch (it sends `reset`), so both are an earlier
+  watch's output arriving late. A new task watch on a connection that just sent `tasks.unwatch` also waits for the
+  unwatch's answer — but that alone is not enough: **on the phone, answers and events do not keep their order** (an
+  answer completes its call on the socket's reader, an event goes through the connection's event channel to
+  `Desktop.onEvent`), measured on the emulator (task 1.4: an old watch's output applied after the answer arrived). So
+  the position rule above is what keeps the output whole.
 - **Escape sequences and carriage returns**: `TaskOutput` is a small state machine fed each event's text in order —
   not a per-event function, because test runners write a progress update per `\r` and the desktop's events split them
   anywhere. It removes CSI (`ESC [ … final`), OSC (`ESC ] … BEL|ESC \`) and other two-character `ESC` sequences,

@@ -126,12 +126,13 @@ class TaskViewTest {
     }
 
     @Test
-    fun aGapReplacesAndSaysSo() {
-        var v = TaskViews.output(watching(shellTask), out(0, 4, "one\n"))
-        v = TaskViews.output(v, out(40, 44, "far\n"))
-        assertEquals(listOf("far"), v.output.shown)
-        assertTrue(v.truncated)
-        assertEquals(44L, v.next)
+    fun aGapKeepsWhatIsShownAndAsksToReadAgain() {
+        val before = TaskViews.output(watching(shellTask), out(0, 4, "one\n"))
+        val after = TaskViews.output(before, out(40, 44, "far\n"))
+        assertEquals(listOf("one"), after.output.shown)
+        assertFalse(after.truncated)
+        assertEquals(4L, after.next)
+        assertTrue(after.rewatch)
     }
 
     @Test

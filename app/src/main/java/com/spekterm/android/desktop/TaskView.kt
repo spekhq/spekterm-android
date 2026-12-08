@@ -104,9 +104,9 @@ object TaskViews {
             o.offset == held -> v.copy(output = v.output.feed(o.data), next = o.next, truncated = v.truncated || o.truncated, delivered = true)
             // Already applied: a re-delivery.
             o.next <= held -> v
-            // A gap: what lies between is not held; start over from here and say so.
-            o.offset > held -> v.copy(output = TaskOutput().feed(o.data), next = o.next, truncated = true, delivered = true)
-            // A partial overlap: never replace what is shown; read again from where it stands.
+            // A gap or a partial overlap: never replace what is shown; read again from where it stands. A desktop
+            // never leaves a gap within one watch (it sends `reset`), so either is an earlier watch's output arriving
+            // late — answers and events reach [Desktop] by different paths, which do not keep their order.
             else -> v.copy(rewatch = true)
         }
     }

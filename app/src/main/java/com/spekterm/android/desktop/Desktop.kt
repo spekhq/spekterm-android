@@ -30,6 +30,8 @@ import com.spekterm.android.net.RemoteError
 import com.spekterm.android.net.SendResult
 import com.spekterm.android.net.ServerFrame
 import com.spekterm.android.net.SessionList
+import com.spekterm.android.net.BackgroundTask
+import com.spekterm.android.net.TaskContent
 import com.spekterm.android.net.SkillList
 import java.io.File
 import java.io.RandomAccessFile
@@ -110,6 +112,11 @@ object Desktop {
     /** The conversation of the session last focused, kept while unfocused until another is focused. */
     val conversation: StateFlow<Conversation?> = mutableConversation
 
+    private val mutableTask = MutableStateFlow<TaskView?>(null)
+
+    /** The background task whose screen is open, held in memory only (`background-task-detail` D5). */
+    val task: StateFlow<TaskView?> = mutableTask
+
     private val mutableConnected = MutableStateFlow(false)
 
     /** Whether a connection is attached (authenticated, attention watch answered). */
@@ -161,6 +168,12 @@ object Desktop {
     private data class Focus(val owner: String, val sessionId: String)
 
     private var attached: Attached? = null
+    /** The task screen showing [mutableTask], and whether it is visible (`background-task-detail` D4, D5). */
+    private var taskOwner: String? = null
+    private var taskVisible = false
+    private var taskLinger: Job? = null
+    /** A `tasks.unwatch` was sent and not answered: a new task watch waits for it, and task events meanwhile are dropped (D5). */
+    private var taskUnwatchPending = false
     private var focus: Focus? = null
     /** Every visible screen's focus, oldest first; [focus] moves only when they all name one session (`reply-from-other-screens` D3). */
     private val focuses = ArrayList<Focus>()
@@ -276,6 +289,15 @@ object Desktop {
                     if (ended.reason != ConversationEnded.WINDOW) endSwitch(ended.sessionId, "gone")
                 }
             }
+            TaskContent.UPDATE -> TaskContent.update(event.data)?.let { u -> changeTask { TaskViews.updated(it, u) } }
+            TaskContent.OUTPUT -> TaskContent.output(event.data)?.let { o -> changeTask { TaskViews.output(it, o) } }
+            TaskContent.ENDED -> TaskContent.ended(event.data)?.let { e ->
+                val v = mutableTask.value
+                if (v != null && v.isFor(e.sessionId, e.taskId) && v.watch.active) {
+                    mutableTask.value = TaskViews.ended(v, e)
+                    log(Kind.TASK, "event" to "ended", "kind" to v.kind.wire, "reason" to e.reason)
+                }
+            }
             "openspec.changed" -> ((event.data as? JsonObject)?.get("folderId") as? JsonPrimitive)?.takeIf { it.isString }?.content?.let { folderId ->
                 openspecCause = "event"
                 openspecStep(tracker.changed(folderId))
@@ -296,6 +318,8 @@ object Desktop {
         // A switch still waiting for its answer may or may not have been written.
         switches.replaceAll { _, p -> if (p.state == PendingSwitch.State.Sending) p.copy(state = PendingSwitch.State.Lost) else p }
         mutableConversation.value?.let { mutableConversation.value = ConversationReducer.disconnected(it).copy(switch = switches[it.sessionId]) }
+        mutableTask.value?.let { mutableTask.value = TaskViews.disconnected(it) }
+        taskUnwatchPending = false
         openspecStep(tracker.detached())
     }
 
@@ -950,6 +974,7 @@ object Desktop {
             switches.clear()
             setHeld(null)
             dropCreation()
+            dropTask()
             dropOpenspec()
         }
     }
@@ -980,6 +1005,7 @@ object Desktop {
         drafts.clear()
         setHeld(null)
         dropCreation()
+        dropTask()
         dropOpenspec()
         listOnScreen = false
         createWaitMs = 10_000L
@@ -1154,7 +1180,9 @@ object Desktop {
             }
             setHeld(next)
         }
+        mutableTask.value?.let { mutableTask.value = TaskViews.listed(it, list) }
         reconcile()
+        reconcileTask()
     }
 
     /**
@@ -1351,6 +1379,108 @@ object Desktop {
             if (attached !== a || now == null || now.sessionId != sessionId || now.watch != Watch.Requested) return@launch
             mutableConversation.value = ConversationReducer.answered(now, answer.error?.code)
             if (answer.error?.code == RemoteError.NOT_FOUND) endSwitch(sessionId, "gone")
+        }
+    }
+
+    // ---- A background task's content (`background-task-detail` D4, D5) ----
+
+    /**
+     * The task screen [owner] opened [taskId] of [sessionId]: held from now until [closeTask]. The label is the one the
+     * last list gives, or none (a screen recreated after the task left the list). The same task already held keeps
+     * its content.
+     */
+    fun openTask(owner: String, sessionId: String, taskId: String, kind: BackgroundTask.Kind) {
+        scope.launch {
+            taskOwner = owner
+            val held = mutableTask.value
+            if (held != null && held.isFor(sessionId, taskId)) return@launch
+            if (held != null && held.watch.active) unwatchTask(held)
+            val label = mutableSessions.value.list?.sessions?.firstOrNull { it.id == sessionId }?.background?.firstOrNull { it.id == taskId }?.label
+            mutableTask.value = TaskView.open(sessionId, BackgroundTask(taskId, kind, label))?.let { v ->
+                mutableSessions.value.takeIf { it.current }?.list?.let { TaskViews.listed(v, it) } ?: v
+            }
+            reconcileTask()
+        }
+    }
+
+    /** The task screen [owner] is visible, or no longer: the watch follows, leaving after [focusLingerMs] (D5). */
+    fun showTask(owner: String, visible: Boolean) {
+        scope.launch {
+            if (taskOwner != owner) return@launch
+            taskVisible = visible
+            taskLinger?.cancel()
+            taskLinger = null
+            if (visible) {
+                reconcileTask()
+            } else {
+                taskLinger = scope.launch {
+                    delay(focusLingerMs)
+                    taskLinger = null
+                    reconcileTask()
+                }
+            }
+        }
+    }
+
+    /** The task screen [owner] went away: its content is dropped. */
+    fun closeTask(owner: String) {
+        scope.launch {
+            if (taskOwner != owner) return@launch
+            mutableTask.value?.let { if (it.watch.active) unwatchTask(it) }
+            dropTask()
+        }
+    }
+
+    private fun dropTask() {
+        taskUnwatchPending = false
+        taskLinger?.cancel()
+        taskLinger = null
+        taskOwner = null
+        taskVisible = false
+        mutableTask.value = null
+    }
+
+    private inline fun changeTask(transform: (TaskView) -> TaskView) {
+        val v = mutableTask.value ?: return
+        val next = transform(v)
+        if (next === v) return
+        mutableTask.value = next
+        if (next.rewatch) reconcileTask()
+    }
+
+    /** Sends, resends or stops the task watch to match the screen, the connection and what is held (D5). */
+    private fun reconcileTask() {
+        val a = attached ?: return
+        val v = mutableTask.value ?: return
+        val wanted = taskVisible && Operations.TASKS_WATCH in mutableOperations.value
+        if (!wanted) {
+            if (v.watch.active) unwatchTask(v)
+            return
+        }
+        if (taskUnwatchPending) return
+        // A partial overlap: read again from where the output stands (D5); the new watch replaces the old one.
+        if (!(v.watchable || (v.rewatch && v.watch.active))) return
+        val requested = TaskViews.requested(v.copy(watch = Watch.Idle))
+        mutableTask.value = requested
+        a.scope.launch {
+            val answer = request(a, Operations.TASKS_WATCH, Frames.tasksWatch(v.sessionId, v.taskId, requested.afterUuid, requested.afterOffset)) ?: return@launch
+            log(Kind.TASK, "event" to "watch", "kind" to v.kind.wire, "resume" to requested.resuming, "error" to answer.error?.code)
+            val now = mutableTask.value
+            if (attached !== a || now == null || !now.isFor(v.sessionId, v.taskId) || now.watch != Watch.Requested) return@launch
+            mutableTask.value = TaskViews.answered(now, answer.error?.code)
+            if (mutableTask.value?.rewatch == true) reconcileTask()
+        }
+    }
+
+    private fun unwatchTask(v: TaskView) {
+        if (mutableTask.value?.isFor(v.sessionId, v.taskId) == true) mutableTask.value = TaskViews.unwatched(mutableTask.value!!)
+        val a = attached ?: return
+        taskUnwatchPending = true
+        a.scope.launch {
+            val answer = request(a, Operations.TASKS_UNWATCH)
+            log(Kind.TASK, "event" to "unwatch", "kind" to v.kind.wire, "error" to answer?.error?.code)
+            if (attached === a) taskUnwatchPending = false
+            reconcileTask()
         }
     }
 

@@ -92,6 +92,9 @@ class ConnectionLog(
         RELAY_GRANT, RELAY_ANSWER, RELAY_ASIDE,
         // `hotspot-scan`: a search of the phone's hotspot (prefix length, counts, outcome, duration; never an address).
         HOTSPOT,
+        // `background-task-detail`: reading a background task (event, kind, whether it resumed, error code, reason;
+        // never a label, an entry or output).
+        TASK,
     }
 
     companion object {
