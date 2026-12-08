@@ -37,7 +37,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.spekterm.android.R
 import com.spekterm.android.desktop.Desktop
 import com.spekterm.android.desktop.TaskView
-import com.spekterm.android.desktop.ToolView
 import com.spekterm.android.net.BackgroundTask
 import com.spekterm.android.net.SessionList
 import kotlinx.coroutines.launch
@@ -155,9 +154,9 @@ private fun AgentBody(v: TaskView, ctx: ToolContext, modifier: Modifier) {
 }
 
 /**
- * A shell's output (`background-task-detail` D7): its command in the tool view's command style, then its lines,
- * monospace and selectable, long ones split as the sent-file viewer splits them; at the end on open, following while
- * there, with the jump-to-newest button once scrolled up.
+ * A shell's output (`background-task-detail` D7): its lines, monospace and selectable, long ones split as the sent-file
+ * viewer splits them; at the end on open, following while there, with the jump-to-newest button once scrolled up. The
+ * label is in the top bar only: it is often the agent's description of the command, not the command.
  */
 @Composable
 private fun ShellBody(v: TaskView, modifier: Modifier) {
@@ -169,8 +168,8 @@ private fun ShellBody(v: TaskView, modifier: Modifier) {
     LaunchedEffect(state) {
         snapshotFlow { state.isScrollInProgress to state.canScrollForward }.collect { (scrolling, more) -> if (scrolling) follow = !more }
     }
-    // The command, the "not loaded" line and the lines: the last item is the newest line.
-    val head = (if (v.label != null) 1 else 0) + (if (notLoaded) 1 else 0)
+    // The "not loaded" line and the lines: the last item is the newest line.
+    val head = if (notLoaded) 1 else 0
     val count = head + lines.size.coerceAtLeast(1)
     suspend fun toEnd() = state.scrollToItem(count - 1, Int.MAX_VALUE)
     LaunchedEffect(count, lines.lastOrNull()) { if (follow) toEnd() }
@@ -179,13 +178,6 @@ private fun ShellBody(v: TaskView, modifier: Modifier) {
     Box(modifier.fillMaxWidth()) {
         SelectionContainer {
             LazyColumn(Modifier.fillMaxSize(), state = state) {
-                v.label?.let { command ->
-                    item(key = "command") {
-                        Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                            PartBlock(stringResource(R.string.tool_label_command), command, ToolView.Role.INPUT, null, dollar = true)
-                        }
-                    }
-                }
                 if (notLoaded) item(key = "earlier") { EarlierNotLoaded() }
                 if (lines.isEmpty()) {
                     item(key = "empty") {

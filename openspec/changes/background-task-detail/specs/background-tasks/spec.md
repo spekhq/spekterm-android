@@ -82,7 +82,7 @@ label or content.
 #### Scenario: Opening a running shell
 
 - **WHEN** the user taps a background shell running a test suite in the expanded item
-- **THEN** a screen titled as a background shell opens with the command under the title and the output so far, with
+- **THEN** a screen titled as a background shell opens with its label under the title and the output so far, with
   no reply bar
 
 #### Scenario: The agent finishes while a task is open
@@ -172,7 +172,8 @@ the reply field. An empty conversation SHALL say that the subagent has recorded 
 
 ### Requirement: A background shell's screen shows its output
 
-A background shell's screen SHALL show the shell's command (its label) as a command, and its output as monospace,
+A background shell's screen SHALL show the shell's label under its title only, never presented as a command (the
+agent's report often gives a description in its place), and its output as monospace,
 selectable plain text, starting at its end and following new output while the user is at the end. Terminal escape
 sequences SHALL NOT be shown as text, and a line rewritten with a carriage return SHALL show its last state. The app
 SHALL keep at most a bounded amount of output, dropping the oldest lines past it and saying that earlier output was

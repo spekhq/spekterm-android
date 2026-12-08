@@ -156,7 +156,7 @@ internal fun ToolParts(view: ToolView, callId: String, onRunCommand: ((String) -
 
 /** One labeled part: the label and the text are one node for a screen reader, the label first, read once. */
 @Composable
-internal fun PartBlock(label: String, text: String, role: Role, cut: Long?, dollar: Boolean) {
+private fun PartBlock(label: String, text: String, role: Role, cut: Long?, dollar: Boolean) {
     val colors = MaterialTheme.colorScheme
     val shown = if (dollar) "$ $text" else text
     val description = stringResource(R.string.tool_part_description, label, text)

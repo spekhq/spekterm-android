@@ -175,10 +175,12 @@ class TaskScreenTest {
     }
 
     @Test
-    fun aShellShowsItsCommandAndSaysWhatWasNotLoadedOrIsEmpty() {
-        show(shell("", truncated = true))
+    fun aShellShowsItsLabelOnlyAsTheTitleAndSaysWhatWasNotLoadedOrIsEmpty() {
+        show(shell("", label = "Print the date every second", truncated = true))
         val t = texts()
-        assertTrue(t.toString(), compose.onAllNodesWithContentDescription("npm test", substring = true).fetchSemanticsNodes().isNotEmpty())
+        // The label is often a description, not the command: never shown as one (task 3.2's finding).
+        assertEquals(t.toString(), 1, t.count { "Print the date every second" in it })
+        assertTrue(compose.onAllNodesWithContentDescription("Print the date every second", substring = true).fetchSemanticsNodes().isEmpty())
         assertTrue(t.toString(), t.contains("Earlier content was not loaded."))
         assertTrue(t.toString(), t.contains("No output yet."))
     }

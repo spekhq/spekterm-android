@@ -240,8 +240,10 @@ The "working" row is not shown (a subagent's wait state is not reported); the sc
 
 A `LazyColumn` of the output's lines (each at most 2,000 characters per item, as the sent-file viewer splits long
 text), monospace, selectable, wrapping; scrolled to the end on open and following new output while at the end, with
-the jump-to-newest button when scrolled up (the conversation's rule, `conversation-view` D5). Above the lines: the
-command (the label) in the tool view's command style, and "Earlier output not loaded" when `truncated`. An empty
+the jump-to-newest button when scrolled up (the conversation's rule, `conversation-view` D5). Above the lines:
+"Earlier output not loaded" when `truncated`. The label stays in the top bar only: the emulator run (task 3.2) showed
+it is often the agent's description of the command ("Print the date every second"), which a command block would
+present as `$ Print the date every second`. An empty
 output says "No output yet."
 
 ## Risks / Trade-offs
