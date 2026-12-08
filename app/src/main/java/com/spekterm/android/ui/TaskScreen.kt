@@ -22,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -174,7 +175,10 @@ private fun ShellBody(v: TaskView, modifier: Modifier) {
     suspend fun toEnd() = state.scrollToItem(count - 1, Int.MAX_VALUE)
     LaunchedEffect(count, lines.lastOrNull()) { if (follow) toEnd() }
     // A viewport that changes size after the first layout (insets, the keyboard) keeps the end in view while following.
-    LaunchedEffect(state) { snapshotFlow { state.layoutInfo.viewportSize }.collect { if (follow && count > 0) toEnd() } }
+    val latestCount by rememberUpdatedState(count)
+    LaunchedEffect(state) {
+        snapshotFlow { state.layoutInfo.viewportSize }.collect { if (follow && latestCount > 0) state.scrollToItem(latestCount - 1, Int.MAX_VALUE) }
+    }
     Box(modifier.fillMaxWidth()) {
         SelectionContainer {
             LazyColumn(Modifier.fillMaxSize(), state = state) {

@@ -103,4 +103,30 @@ class EntryListTest {
         show(Conversation("s", phase = Phase.OK))
         compose.onNodeWithText("No messages yet.").assertIsDisplayed()
     }
+
+    @Test
+    fun atTheBottomTheNewestStaysInViewWhenTheListGetsShorter() {
+        var tall by mutableStateOf(true)
+        held = Conversation("s", phase = Phase.OK, entries = texts(40))
+        compose.setContent {
+            English {
+                CompositionLocalProvider(LocalToolContext provides ToolContext(null, false) {}) {
+                    // A notice appearing above the list takes its room (task 3.2's finding).
+                    Column(Modifier.height(320.dp)) {
+                        if (!tall) androidx.compose.foundation.layout.Spacer(Modifier.height(120.dp))
+                        Entries(held, Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("message 40").assertIsDisplayed()
+        // Entries arrive after the list was first laid out: the newest is the one kept in view, not the first count's.
+        add(41)
+        add(42)
+        tall = false
+        compose.waitForIdle()
+        val bottom = compose.onNodeWithText("message 42").getBoundsInRoot().bottom
+        assertTrue("the newest ends at $bottom, below the list", bottom <= 320.dp + 0.5.dp)
+    }
 }

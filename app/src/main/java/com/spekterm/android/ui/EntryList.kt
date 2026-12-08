@@ -22,6 +22,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -94,6 +95,12 @@ internal fun EntryList(
     // A picture that finishes decoding makes its item taller: follow it too (`tool-result-content` D3).
     var picturesDrawn by remember { mutableIntStateOf(0) }
     LaunchedEffect(lastEntry, lastReply, working, followAlso, picturesDrawn) { if (follow && count > 0) toNewest() }
+    // A list that gets shorter while following (a notice above it, the keyboard) keeps the newest in view
+    // (`background-task-detail` task 3.2's finding).
+    val latestCount by rememberUpdatedState(count)
+    LaunchedEffect(state) {
+        snapshotFlow { state.layoutInfo.viewportSize }.collect { if (follow && latestCount > 0) state.scrollToItem(latestCount - 1, Int.MAX_VALUE) }
+    }
     val pictureDrawn: () -> Unit = remember { { picturesDrawn++ } }
     Box(modifier.fillMaxWidth()) {
         CompositionLocalProvider(LocalPictureDrawn provides pictureDrawn) {
