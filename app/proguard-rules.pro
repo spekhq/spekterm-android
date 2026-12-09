@@ -11,3 +11,8 @@
 -keepclassmembers class com.spekterm.android.net.TunnelSocket {
     java.io.FileDescriptor getFileDescriptor$();
 }
+
+# Navigation finds an enum argument of a typed route by its class name (`Class.forName`) and reads its value by the
+# constant's name (`Enum.valueOf`): `TaskRoute`'s kind (`background-task-detail`). Without the class name the shrunk
+# build crashed building the graph at launch; without the constants' names opening a task would fail.
+-keepnames enum com.spekterm.android.net.BackgroundTask$Kind { <fields>; }
