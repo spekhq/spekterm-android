@@ -1,3 +1,3 @@
-- Your team can now run more than one spekterm-server: your desktop gives the phone a pass for each, and the phone tries them in turn, so it still reaches your desktop through the team when one server is down. Needs spekterm 0.5.0.
-- Settings lists each team server with how it fared.
-- When your desktop joins your phone's own Wi-Fi hotspot, the app finds it there by itself (on Android versions that report the hotspot as a local network).
+- Tap a subagent or a shell in a session's background list to open it: a subagent's conversation or a shell's output, updating live while you watch. Needs spekterm 0.5.1.
+- Reading a background task doesn't count as looking at the session, so a session that finishes meanwhile still says "Waiting for you".
+- The newest message stays in view when the keyboard opens.
