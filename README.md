@@ -48,7 +48,9 @@ access turned on.
   and its screen say so with "Close" and "Keep"; that Close is the answer, so it does not ask again.
   An agent that still runs work in the background — subagents, shells (the Monitor tool's waits among them) — says
   so on its row ("Background: 1 subagent, 2 shells"), and its screen lists each task as its agent
-  last reported it. Idle with such work, its state says "Idle · running in background", with a dot of its own, as
+  last reported it; a subagent or a shell there opens on its own screen — the subagent's conversation or the shell's
+  output, followed live while the screen is open, with no reply field (reading a task does not count as looking at the
+  session). Idle with such work, its state says "Idle · running in background", with a dot of its own, as
   the desktop's: the agent can take a message, but something still runs. Subscriptions the agent's CLI keeps on its
   own, such as an artifact's live updates, are not listed and do not count.
 - **Handoffs**: a session handed off from another sits under it, as on the desktop's rail, or says where it came
@@ -121,7 +123,8 @@ background work: c79785f, 0.2.11; scheduled handoffs: 445dc24, 0.2.12; sending a
 13d8ee7, 0.2.23; pictures in tool results: 6ff5fa4, 0.2.24; reaching the desktop through the team server: 233a4d2,
 0.4.0, with spekterm-server 0.4.0 relaying; answering a prompt touched on the desktop, and why one cannot be answered:
 7fb6212, 0.4.4; the relay through any of the team's servers: 8ad74c8,
-0.5.0, with spekterm-server 0.5.0); against an older desktop the app shows none of them, and a ready agent
+0.5.0, with spekterm-server 0.5.0; opening a background subagent or shell: 8376654, the first release after 0.5.0 —
+before it, the rows do not open and the item says to update the desktop); against an older desktop the app shows none of them, and a ready agent
 stays "Waiting for you".
 
 Not yet: the terminal view (shell sessions).

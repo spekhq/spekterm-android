@@ -20,4 +20,4 @@
 
 ## 4. Docs
 
-- [ ] 4.1 README: the background item's tasks open — a subagent's conversation and a shell's output, live — and the "These need spekterm …" paragraph names the spekterm release with the operation
+- [x] 4.1 README: the background item's tasks open — a subagent's conversation and a shell's output, live — and the "These need spekterm …" paragraph names the spekterm release with the operation
