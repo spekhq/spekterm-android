@@ -1586,3 +1586,15 @@ repository.
 
 Testing note: the test session's agent refuses a foreground `sleep` of more than a few seconds, so long-running work was
 put in small scripts the agent called.
+
+### On the Pixel (task 3.3)
+
+2026-12-09 11:50–12:08 (+08:00), the Pixel 7 with this change's debug build (`adb install -r` over Wi-Fi debugging, its
+pairing saved first and kept by the install), paired by the maintainer with the dev desktop started from spekterm
+`8376654` (the desktop's half committed, not yet released); the maintainer chose not to wait for a release.
+
+| What | Outcome |
+|---|---|
+| Background shells opened from a session, back and forth | pass (maintainer): eight opens, each `task event=watch kind=shell resume=false` and its `unwatch` on leaving, no error |
+| A background subagent ("Phone test subagent", a step script every 20 s), opened while it worked | pass: `task event=watch kind=agent resume=false`; screenshot with the app in front: 「背景 subagent」 with its label, the prompt and the CLI's reminder under 「由 agent 插入」, steps 1–5 arrived and step 6 running, no reply field |
+| On the way | the maintainer first remembered having opened a subagent; the log showed only shells, so a subagent was started for the purpose |
