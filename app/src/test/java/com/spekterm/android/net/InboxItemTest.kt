@@ -2,7 +2,9 @@ package com.spekterm.android.net
 
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** `inbox` task 1.1: the inbox list is decoded item by item, leniently (design D1). */
@@ -34,12 +36,21 @@ class InboxItemTest {
         val item = one(
             ""","state":"pending","originKind":"slack","originId":"C1","originLabel":"#dev","title":"T","actor":"Ann",
                "body":"B","bodyLength":1,"receivedAt":10,"occurredAt":9,"sessionId":"s","folderId":"f",
-               "unresolved":"NO_MATCH","scheduledAt":20,"extra":{"x":1}""",
+               "unresolved":"NO_MATCH","scheduledAt":20,"fromAgent":true,"extra":{"x":1}""",
         )
         assertEquals(
-            InboxItem("i", "a", InboxItem.State.PENDING, "#dev", "T", "Ann", "B", 1, 10, 9, "s", "f", InboxItem.Unresolved.NO_MATCH, 20),
+            InboxItem("i", "a", InboxItem.State.PENDING, "#dev", "T", "Ann", "B", 1, 10, 9, "s", "f", InboxItem.Unresolved.NO_MATCH, 20, fromAgent = true),
             item,
         )
+    }
+
+    /** `agent-sent-handoff` task 1.1: only the JSON boolean `true` marks an agent's handoff, and no value drops the item. */
+    @Test
+    fun fromAgentIsSetOnlyByTheBooleanTrue() {
+        assertTrue(one(""","fromAgent":true""").fromAgent)
+        for (value in listOf("", ""","fromAgent":false""", ""","fromAgent":"true"""", ""","fromAgent":1""", ""","fromAgent":null""", ""","fromAgent":{}""")) {
+            assertFalse(value, one(value).fromAgent)
+        }
     }
 
     @Test

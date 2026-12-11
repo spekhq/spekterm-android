@@ -6,12 +6,15 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.longOrNull
 
 /**
  * One item of the desktop's inbox (`inbox.list` / `inbox.changed`, `docs/remote-protocol.md` section 5; `inbox` design D1).
  * [body], [title], [actor] and [originLabel] are third-party text: shown as plain text, never logged.
+ * [fromAgent] is the desktop's mark (set from the team server's verified provenance, adapter `teammate` only) for a
+ * handoff the user's own outside agent sent; [actor] is then the agent's name or empty (`agent-sent-handoff`).
  */
 data class InboxItem(
     val id: String,
@@ -33,6 +36,8 @@ data class InboxItem(
     val scheduledAt: Long? = null,
     /** A repeating handoff's schedule (`recurring-handoff` design D1); its role, never [scheduledAt], says what the item is. */
     val recurrence: Recurrence? = null,
+    /** Set only for the JSON boolean `true` (`agent-sent-handoff` design D1); `InboxView.fromAgent` decides what it means. */
+    val fromAgent: Boolean = false,
 ) {
     enum class State { PENDING, ACCEPTED, OTHER }
 
@@ -86,9 +91,14 @@ data class InboxItem(
                     },
                     scheduledAt = o.long("scheduledAt"),
                     recurrence = recurrenceOf(o["recurrence"]),
+                    fromAgent = o.onlyTrue("fromAgent"),
                 )
             }
         }
+
+        /** `true` only for the JSON boolean `true`: never `bool()`, which reads the string `"true"` as true. */
+        private fun JsonObject.onlyTrue(key: String): Boolean =
+            (this[key] as? JsonPrimitive)?.let { !it.isString && it.booleanOrNull == true } == true
 
         /** `null` unless an object with a string `role`; its other fields are each read or left out on their own. */
         private fun recurrenceOf(element: JsonElement?): Recurrence? {

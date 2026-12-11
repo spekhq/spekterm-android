@@ -1598,3 +1598,36 @@ pairing saved first and kept by the install), paired by the maintainer with the 
 | Background shells opened from a session, back and forth | pass (maintainer): eight opens, each `task event=watch kind=shell resume=false` and its `unwatch` on leaving, no error |
 | A background subagent ("Phone test subagent", a step script every 20 s), opened while it worked | pass: `task event=watch kind=agent resume=false`; screenshot with the app in front: 「背景 subagent」 with its label, the prompt and the CLI's reminder under 「由 agent 插入」, steps 1–5 arrived and step 6 running, no reply field |
 | On the way | the maintainer first remembered having opened a subagent; the log showed only shells, so a subagent was started for the purpose |
+
+## A handoff from the user's own agent (`agent-sent-handoff`)
+
+### The suites
+
+| Suite | Where | Result |
+|---|---|---|
+| `./gradlew test assembleDebug`: `InboxItemTest.fromAgentIsSetOnlyByTheBooleanTrue` (absent, `false`, `"true"`, `1`, `null`, `{}` read false and keep the item), `aFullItemIsReadAsSent` with the mark, `InboxTest.onlyATeammateItemWithTheMarkIsFromTheUsersAgent`, `StringsTest`, `HardcodedTextTest` | host | pass |
+| `connectedDebugAndroidTest`: 293 tests, 292 passed and `DesktopRaceTest` skipped by its assumption (it needs a desktop's addresses), including eight new `InboxUiTest` cases — named and unnamed agent on a waiting card (exact lines, "Codex" in one node only), a teammate's item and a Slack item carrying the mark (unchanged), an opened card with and without the mark, a scheduled card and a proposal with the mark | emulator (AVD `Pixel_9`, Android 16), the only device listed | pass |
+
+### End to end on the emulator (task 3.2)
+
+2026-12-11, on the Pixel_9 emulator with this change's debug build, against spekterm 0.5.2 (`68ba7e0`, built from
+source) started in a throwaway profile (`--user-data-dir` in a temporary directory, on a virtual display, remote access
+on port 47702; the dev profile untouched), joined as the only member of a spekterm-server 0.6.0 started from source on
+this computer (`AGENTS=on`, a self-signed certificate, `PUBLIC_URL=wss://localhost:8543`). Two bearer keys:
+`agent create kai --name Codex` and `--name $'​'` (accepted by the server; the desktop reduces it to an empty
+actor). `hand_off` was called through each with a single `curl -k` POST of a JSON-RPC `tools/call` to `/mcp`.
+The emulator paired through the pairing link opened as a deep link. Everything was removed afterwards (server data,
+profile, the emulator app's data).
+
+| What | Outcome |
+|---|---|
+| The desktop's inbox after both calls | adapter `teammate`, `fromAgent: true`, actor `Codex` and `""`, origin the team's name |
+| The phone's waiting cards | pass: "From your agent Codex · Agent test · Dec 11, 2026 10:10 AM" and "From your agent · Agent test · …", no empty name, no doubled separator |
+| Accepting the Codex item from the phone | pass after a second accept: the first opened the session, whose agent then stood at the CLI's folder-trust question (a new temporary folder), and the item stayed pending; after the folder was trusted on the desktop, a second accept reused the session, filled the prompt and did not send it ("The first prompt from the inbox is not sent yet — finish it at the desktop.") |
+| The opened card | pass: "Opened in repo", then "From your agent Codex · Agent test" (no "from" before the team), the body and the unsent prompt |
+| English and 中文（台灣）, light and dark (system dark mode, per-app locale) | pass: 「來自你的 agent Codex · Agent test · 2026年12月11日 上午10:10」, 「來自你的 agent · Agent test · …」 and on the opened card 「來自你的 agent Codex · Agent test」; readable in dark. A third Codex handoff was sent so the named waiting card appears in all four |
+| The new item's notification | its title only (「收件匣有新項目」), no sender, as before |
+
+Seen on the way, not this change's: after the second accept the opened card also said "Something else was typed there
+too — finish it at the desktop", most likely the arrow and Enter keys sent to the CLI's trust question before the
+prompt was filled. Screenshots kept outside the repository (the pairing screen shows this computer's addresses).

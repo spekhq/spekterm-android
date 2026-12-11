@@ -587,6 +587,8 @@
     <string name="inbox_opens_at">%1$s 開啟</string>
     <string name="inbox_due">時間到了，正在開啟</string>
     <string name="inbox_from">來自 %1$s</string>
+    <string name="inbox_from_agent">來自你的 agent</string>
+    <string name="inbox_from_agent_named">來自你的 agent %1$s</string>
     <string name="inbox_in_folder">開在 %1$s</string>
     <string name="inbox_opened_in">已開在 %1$s</string>
     <string name="inbox_expired">這一則的內容已經無法取得。</string>

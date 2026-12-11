@@ -146,6 +146,14 @@ object OpeningTracker {
 
 /** How the Inbox shows the held items (`inbox` design D4, `recurring-handoff` D2). Pure. */
 object InboxView {
+    /**
+     * A handoff the user's own outside agent sent through the team server (`agent-sent-handoff` design D2): adapter
+     * `teammate` **and** the desktop's mark, as the desktop's badge checks; the mark on any other adapter means nothing.
+     */
+    fun fromAgent(item: InboxItem): Boolean = item.adapter == TEAMMATE_ADAPTER && item.fromAgent
+
+    const val TEAMMATE_ADAPTER = "teammate"
+
     /** A repeating handoff waiting for approval on the desktop — by its role, whether or not `scheduledAt` came with it. */
     fun isProposal(item: InboxItem): Boolean =
         item.state == InboxItem.State.PENDING && item.recurrence?.role == InboxItem.Recurrence.Role.PROPOSAL

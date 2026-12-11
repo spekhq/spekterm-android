@@ -35,6 +35,16 @@ class InboxTest {
         Session(id, folderId, Session.CLAUDE, running = running, prefill = prefill)
     private fun current(list: SessionList?) = SessionsState(list, current = true)
 
+    // ---- agent-sent-handoff 1.2 ----
+
+    @Test
+    fun onlyATeammateItemWithTheMarkIsFromTheUsersAgent() {
+        val teammate = InboxItem("t", "teammate", InboxItem.State.PENDING, actor = "Codex")
+        assertTrue(InboxView.fromAgent(teammate.copy(fromAgent = true)))
+        assertFalse(InboxView.fromAgent(teammate))
+        assertFalse(InboxView.fromAgent(InboxItem("s", "slack", InboxItem.State.PENDING, fromAgent = true)))
+    }
+
     // ---- 1.2 InboxState ----
 
     @Test

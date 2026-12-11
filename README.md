@@ -63,7 +63,9 @@ access turned on.
   agent proposes is listed apart, waiting for approval, with its schedule, its next times and its end; it is approved on
   the desktop and can be declined from the phone; each of its times is listed with the schedule, to run now or skip
   that time only. An accepted item's first prompt, filled in on the desktop and not sent, is shown next to its body, to
-  send from the phone or finish at the desktop; meanwhile its session's screen says so and holds replies back, so they are not sent along with it. A new
+  send from the phone or finish at the desktop; meanwhile its session's screen says so and holds replies back, so they are not sent along with it. A
+  handoff your own outside agent (ChatGPT, Codex…) sent through the team server says "From your agent" and the agent's
+  name, so it is not mistaken for a teammate's or your own; read it as you would a stranger's. A new
   item's notification opens the inbox at it, or the session it already opened.
 - **New sessions**: start an agent session in any of the desktop's folders, quietly, and continue in its
   conversation on the phone.
@@ -124,7 +126,8 @@ background work: c79785f, 0.2.11; scheduled handoffs: 445dc24, 0.2.12; sending a
 0.4.0, with spekterm-server 0.4.0 relaying; answering a prompt touched on the desktop, and why one cannot be answered:
 7fb6212, 0.4.4; the relay through any of the team's servers: 8ad74c8,
 0.5.0, with spekterm-server 0.5.0; opening a background subagent or shell: 8376654,
-0.5.1 — before it, the rows do not open and the item says to update the desktop); against an older desktop the app shows none of them, and a ready agent
+0.5.1 — before it, the rows do not open and the item says to update the desktop; a handoff from your own agent: 8bf404c,
+0.5.2, with spekterm-server 0.6.0 (`AGENTS=on`)); against an older desktop the app shows none of them, and a ready agent
 stays "Waiting for you".
 
 Not yet: the terminal view (shell sessions).

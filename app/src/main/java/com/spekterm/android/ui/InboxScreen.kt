@@ -335,6 +335,28 @@ private fun whenText(at: Long): String {
     return remember(locale, at) { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, locale).format(Date(at)) }
 }
 
+/**
+ * "From your agent" and the agent's name, or the label alone when it has none, for a handoff the user's own outside agent
+ * sent (`agent-sent-handoff` design D3); `null` for any other item. The name is third-party text, shown as plain text.
+ */
+@Composable
+private fun agentText(item: InboxItem): String? = when {
+    !InboxView.fromAgent(item) -> null
+    item.actor.isEmpty() -> stringResource(R.string.inbox_from_agent)
+    else -> stringResource(R.string.inbox_from_agent_named, item.actor)
+}
+
+/**
+ * Where an item came from: "from <origin>", or for an agent's handoff the agent's label followed by the bare origin, so
+ * the line does not say "from" twice (design D3). Empty parts are `null`, for `listOfNotNull`.
+ */
+@Composable
+private fun origin(item: InboxItem): Array<String?> {
+    val agent = agentText(item)
+    val label = item.originLabel.takeIf { it.isNotEmpty() }
+    return if (agent != null) arrayOf(agent, label) else arrayOf(label?.let { stringResource(R.string.inbox_from, it) })
+}
+
 @Composable
 internal fun ScheduledCard(
     item: InboxItem,
@@ -357,7 +379,7 @@ internal fun ScheduledCard(
         }
         Meta(
             listOfNotNull(
-                item.originLabel.takeIf { it.isNotEmpty() }?.let { stringResource(R.string.inbox_from, it) },
+                *origin(item),
                 folderName(list, item.folderId)?.takeIf { runnable }?.let { stringResource(R.string.inbox_in_folder, it) },
             ).joinToString(" · "),
         )
@@ -397,7 +419,7 @@ internal fun ProposalCard(
         }
         Meta(
             listOfNotNull(
-                item.originLabel.takeIf { it.isNotEmpty() }?.let { stringResource(R.string.inbox_from, it) },
+                *origin(item),
                 folderName(list, item.folderId)?.let { stringResource(R.string.inbox_in_folder, it) },
             ).joinToString(" · "),
         )
@@ -470,7 +492,7 @@ internal fun WaitingCard(
     ItemCard {
         Meta(
             listOfNotNull(
-                item.actor.takeIf { it.isNotEmpty() },
+                agentText(item) ?: item.actor.takeIf { it.isNotEmpty() },
                 item.originLabel.takeIf { it.isNotEmpty() },
                 item.occurredAt.takeIf { it > 0 }?.let { whenText(it) },
             ).joinToString(" · "),
@@ -545,7 +567,7 @@ internal fun OpenedCard(
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary,
             )
-            item.originLabel.takeIf { it.isNotEmpty() }?.let { Meta(stringResource(R.string.inbox_from, it)) }
+            listOfNotNull(*origin(item)).joinToString(" · ").takeIf { it.isNotEmpty() }?.let { Meta(it) }
         }
         Body(item)
         when {

@@ -603,6 +603,8 @@
     <string name="inbox_opens_at">Opens %1$s</string>
     <string name="inbox_due">Due — opening</string>
     <string name="inbox_from">from %1$s</string>
+    <string name="inbox_from_agent">From your agent</string>
+    <string name="inbox_from_agent_named">From your agent %1$s</string>
     <string name="inbox_in_folder">in %1$s</string>
     <string name="inbox_opened_in">Opened in %1$s</string>
     <string name="inbox_expired">Its contents are no longer available.</string>

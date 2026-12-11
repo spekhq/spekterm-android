@@ -274,4 +274,64 @@ class InboxUiTest {
         compose.onAllNodesWithText("Repeats", substring = true).assertCountEquals(0)
         compose.onNodeWithText("Skip this time").assertIsDisplayed()
     }
+
+    // ---- agent-sent-handoff 2.1: a handoff from the user's own agent ----
+
+    private val fromAgent = InboxItem("t1", "teammate", InboxItem.State.PENDING, originLabel = "my-team", actor = "Codex", body = "Look at the flaky test", bodyLength = 22, receivedAt = 1, folderId = "f1", fromAgent = true)
+
+    @Test
+    fun anAgentWithANameIsLabelledOnceAsTheUsersAgent() {
+        waiting(fromAgent)
+        compose.onNodeWithText("From your agent Codex · my-team").assertIsDisplayed()
+        compose.onAllNodesWithText("Codex", substring = true).assertCountEquals(1)
+    }
+
+    @Test
+    fun anAgentWithoutANameLeavesNoGap() {
+        waiting(fromAgent.copy(actor = ""))
+        compose.onNodeWithText("From your agent · my-team").assertIsDisplayed()
+    }
+
+    @Test
+    fun aTeammatesHandoffIsShownAsBefore() {
+        waiting(fromAgent.copy(actor = "Ann", fromAgent = false))
+        compose.onNodeWithText("Ann · my-team").assertIsDisplayed()
+        compose.onAllNodesWithText("From your agent", substring = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun theMarkOnAnotherAdapterIsIgnored() {
+        waiting(fromAgent.copy(adapter = "slack", actor = "Ann"))
+        compose.onNodeWithText("Ann · my-team").assertIsDisplayed()
+        compose.onAllNodesWithText("From your agent", substring = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun anOpenedAgentsHandoffKeepsTheLabelWithTheBareOrigin() {
+        compose.setContent { OpenedCard(fromAgent.copy(state = InboxItem.State.ACCEPTED, sessionId = "s1"), "spekterm", null, true, true, null, enabled = true, onOpen = {}, onSend = {}) }
+        compose.onNodeWithText("From your agent Codex · my-team").assertIsDisplayed()
+        compose.onAllNodesWithText("from my-team", substring = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun anOpenedItemWithoutTheMarkStillSaysWhereItCameFrom() {
+        card(null)
+        compose.onNodeWithText("from #dev").assertIsDisplayed()
+        compose.onAllNodesWithText("From your agent", substring = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun aScheduledAgentsHandoffBeginsWithTheLabel() {
+        scheduled(fromAgent.copy(scheduledAt = now + day))
+        compose.onNodeWithText("From your agent Codex · my-team", substring = true).assertIsDisplayed()
+        compose.onAllNodesWithText("from my-team", substring = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun aProposedAgentsHandoffBeginsWithTheLabel() {
+        val item = fromAgent.copy(recurrence = InboxItem.Recurrence(InboxItem.Recurrence.Role.PROPOSAL, "0 21 * * 3", null, listOf(now + day)))
+        compose.setContent { ProposalCard(item, folders, null, gates, {}, {}, now = now) }
+        compose.onNodeWithText("From your agent Codex · my-team", substring = true).assertIsDisplayed()
+        compose.onAllNodesWithText("from my-team", substring = true).assertCountEquals(0)
+    }
 }
