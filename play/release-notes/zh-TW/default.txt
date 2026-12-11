@@ -1,3 +1,1 @@
-- 點 session 背景清單裡的 subagent 或 shell 就能打開：看 subagent 的對話或 shell 的輸出，開著時會即時更新。需要桌機 spekterm 0.5.1。
-- 看背景工作不算看過這個 session，所以期間 agent 做完了，session 仍會顯示「等你回應」。
-- 打開鍵盤時，最新的訊息會留在畫面上。
+- 你自己的外部 agent（ChatGPT、Codex、別台電腦上的 Claude Code）透過團隊伺服器送來的交接，現在會在收件匣標示「來自你的 agent」和它的名字，不會被當成隊友或你自己送的。請當成陌生人寫的內容來讀。需要桌機 spekterm 0.5.2，以及開放 agent 交接的團隊伺服器。
