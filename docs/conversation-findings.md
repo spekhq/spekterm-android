@@ -1631,3 +1631,19 @@ profile, the emulator app's data).
 Seen on the way, not this change's: after the second accept the opened card also said "Something else was typed there
 too — finish it at the desktop", most likely the arrow and Enter keys sent to the CLI's trust question before the
 prompt was filled. Screenshots kept outside the repository (the pairing screen shows this computer's addresses).
+
+### On the Pixel (task 3.3)
+
+2026-12-11 11:05 (+08:00), the Pixel 7 away from home on mobile data, with this change's debug build (sideloaded by the
+maintainer, then paired by them with their installed desktop), against the maintainer's installed spekterm 0.5.2
+(restarted by them: the running instance had been started before the 0.5.2 install and was still 0.5.1) and the team's
+spekterm-server 0.6.0 with `AGENTS=on`. A bearer key `agent create kewang --name "Claude Code (phone)"` was issued on
+that server; one `hand_off` sent through it with `curl` (the maintainer chose this over configuring an agent).
+
+| What | Outcome |
+|---|---|
+| The server | `get_handoff`: `delivered` 0.2 s after sending |
+| The desktop's inbox | adapter `teammate`, `verified.fromAgent: true`, actor "Claude Code (phone)", origin the team's name |
+| The phone's waiting card (screenshot by the maintainer, 中文（台灣）, dark) | pass: 「來自你的 agent Claude Code (phone) · <team> · 2026年12月11日 11:05」, the body as sent; a Slack item below it unchanged (「kewang · general · …」) |
+
+Not gathered: the phone's connection log (no adb away from home); it holds no item text in any case.
